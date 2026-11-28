@@ -104,6 +104,17 @@ class Movie(models.Model):
     # ------------------------------------------------------------------
     synced_at = models.DateTimeField(auto_now=True)
 
+    # ------------------------------------------------------------------
+    # Semantic search (see movie/services/embeddings.py)
+    # ------------------------------------------------------------------
+    # Stored as a JSON float array rather than a pgvector `vector(384)` so the
+    # schema runs identically on local PostgreSQL, on SQLite in dev/tests and
+    # on Supabase. 384 dims = sentence-transformers/all-MiniLM-L6-v2.
+    embedding = models.TextField(null=True, blank=True, default="")
+    # SHA-256 of the embedded text. Lets `sync_embeddings` detect a synopsis
+    # refreshed by `sync_movies` and re-embed just that row.
+    embedding_key = models.CharField(max_length=64, blank=True, default="")
+
     class Meta:
         ordering  = ['-popularity']
         indexes   = [
@@ -319,3 +330,55 @@ class EmotionLog(models.Model):
 
     def __str__(self):
         return f"Emotion: {self.emotion} ({self.captured_at:%Y-%m-%d})"
+
+
+# =============================================================================
+# AI-GENERATED CONTENT
+# =============================================================================
+
+class ReviewAnalysis(models.Model):
+    """
+    Cached per-movie analysis of user reviews ("should I watch this?").
+
+    Produced on demand by movie/services/review_ai.py and stored so the detail
+    page never waits on an LLM call on a warm load. `review_count` is the cache
+    key: when a new review arrives the count changes and the row is rebuilt.
+
+    `source` records how it was produced, which is what makes the feature
+    trustworthy rather than a black box:
+        * 'llm'     — OpenRouter free-tier model, aspect-level analysis
+        * 'lexicon' — offline fallback: aspect lexicons + TextBlob polarity
+    """
+
+    SOURCE_LLM     = 'llm'
+    SOURCE_LEXICON = 'lexicon'
+    SOURCE_CHOICES = [
+        (SOURCE_LLM,     'AI model'),
+        (SOURCE_LEXICON, 'Local sentiment model'),
+    ]
+
+    SENTIMENT_CHOICES = [
+        ('positive', 'Positive'),
+        ('mixed',    'Mixed'),
+        ('negative', 'Negative'),
+    ]
+
+    movie          = models.OneToOneField(Movie, on_delete=models.CASCADE, related_name='review_analysis')
+    aspects        = models.JSONField(default=list, blank=True)
+    summary        = models.TextField(blank=True, default='')
+    sentiment      = models.CharField(max_length=10, choices=SENTIMENT_CHOICES, default='mixed')
+    positive_pct   = models.IntegerField(default=0)
+    average_rating = models.FloatField(default=0.0)
+    source         = models.CharField(max_length=10, choices=SOURCE_CHOICES, default=SOURCE_LEXICON)
+    review_count   = models.IntegerField(default=0)
+    model_used     = models.CharField(max_length=120, blank=True, default='')
+    created_at     = models.DateTimeField(auto_now_add=True)
+    updated_at     = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'movie_review_analysis'
+        verbose_name = 'Review Analysis'
+        verbose_name_plural = 'Review Analyses'
+
+    def __str__(self):
+        return f"Analysis for {self.movie.title} ({self.review_count} reviews, {self.source})"
