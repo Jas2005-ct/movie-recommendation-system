@@ -2,7 +2,7 @@ import json
 from unittest.mock import Mock, patch
 
 from django.core.exceptions import ValidationError
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -238,6 +238,7 @@ class WatchmodeSyncTests(TestCase):
         self.assertEqual(parse_watchmode_date('February 2, 1963'), '1963-02-02')
         self.assertIsNone(parse_watchmode_date('February 2'))
         self.assertIsNone(parse_watchmode_date('not a date'))
+        self.assertIsNone(parse_watchmode_date('0000'))
 
     def test_language_resolution_defaults_to_tamil(self):
         self.assertEqual(resolve_language_codes({}), 'ta')
@@ -281,3 +282,136 @@ class WatchmodeSyncTests(TestCase):
             with self.assertRaises(watchmode.WatchmodeError):
                 watchmode.title_details(123)
         self.assertEqual(get.call_count, 1)
+
+    @override_settings(WATCHMODE_API_KEY='test-key')
+    def test_429_is_retried(self):
+        limited = Mock(status_code=429, headers={})
+        ok = Mock(status_code=200, headers={})
+        ok.json.return_value = {'ok': True}
+        with patch.object(watchmode.time, 'sleep'), \
+             patch.object(watchmode.requests, 'get',
+                          side_effect=[limited, ok]) as get:
+            data = watchmode.title_details(123)
+        self.assertEqual(data, {'ok': True})
+        self.assertEqual(get.call_count, 2)
+
+    @override_settings(WATCHMODE_API_KEY='test-key')
+    def test_malformed_json_raises_watchmode_error(self):
+        response = Mock(status_code=200, headers={})
+        response.json.side_effect = ValueError('not json')
+        with patch.object(watchmode.time, 'sleep'), \
+             patch.object(watchmode.requests, 'get', return_value=response):
+            with self.assertRaises(watchmode.WatchmodeError):
+                watchmode.title_details(123)
+
+    @override_settings(WATCHMODE_API_KEY='')
+    def test_missing_api_key_fails_without_network(self):
+        with patch.object(watchmode.requests, 'get') as get:
+            with self.assertRaises(watchmode.WatchmodeError):
+                watchmode.status()
+        get.assert_not_called()
+
+    def test_exhausted_quota_aborts_before_any_list_request(self):
+        with patch.object(watchmode, 'status',
+                          return_value={'quota': 2500, 'quotaUsed': 2500}), \
+             patch.object(watchmode, 'list_titles') as list_titles:
+            with self.assertRaises(CommandError):
+                call_command('sync_watchmode', pages=1)
+        list_titles.assert_not_called()
+
+    @override_settings(MOVIE_DATA_PROVIDER='watchmode')
+    def test_sync_movies_delegates_to_watchmode(self):
+        details = {
+            'title': 'Tamil Film', 'type': 'movie',
+            'original_language': 'ta',
+        }
+        with patch.object(watchmode, 'status', return_value={'quota': 2500, 'quotaUsed': 0}), \
+             patch.object(watchmode, 'genres', return_value=[]), \
+             patch.object(watchmode, 'list_titles', return_value={
+                 'titles': [{'id': 9, 'tmdb_id': 991, 'title': 'Tamil Film'}],
+                 'total_pages': 1,
+             }) as list_titles, \
+             patch.object(watchmode, 'title_details', return_value=details), \
+             patch.object(watchmode, 'title_cast_crew', return_value=[]):
+            call_command('sync_movies', pages=1)
+        self.assertEqual(list_titles.call_args.kwargs['languages'], 'ta')
+        self.assertTrue(Movie.objects.filter(tmdb_id=991).exists())
+
+    def test_item_without_watchmode_id_is_skipped(self):
+        with patch.object(watchmode, 'status', return_value={'quota': 2500, 'quotaUsed': 0}), \
+             patch.object(watchmode, 'genres', return_value=[]), \
+             patch.object(watchmode, 'list_titles', return_value={
+                 'titles': [{'tmdb_id': 800, 'title': 'No Id'}],
+                 'total_pages': 1,
+             }), \
+             patch.object(watchmode, 'title_details') as details:
+            call_command('sync_watchmode', pages=1, limit=1)
+        details.assert_not_called()
+        self.assertFalse(Movie.objects.filter(tmdb_id=800).exists())
+
+    def test_tv_details_do_not_clobber_movie(self):
+        movie = Movie.objects.create(
+            tmdb_id=600, title='My Movie', content_type='movie'
+        )
+        details = {'title': 'TV Show', 'type': 'tv_series',
+                   'original_language': 'ta'}
+        with patch.object(watchmode, 'status', return_value={'quota': 2500, 'quotaUsed': 0}), \
+             patch.object(watchmode, 'genres', return_value=[]), \
+             patch.object(watchmode, 'list_titles', return_value={
+                 'titles': [{'id': 3, 'tmdb_id': 600, 'title': 'TV Show',
+                             'type': 'tv_series'}],
+                 'total_pages': 1,
+             }), \
+             patch.object(watchmode, 'title_details', return_value=details), \
+             patch.object(watchmode, 'title_cast_crew', return_value=[]):
+            call_command('sync_watchmode', pages=1, limit=1)
+        movie.refresh_from_db()
+        self.assertEqual(movie.title, 'My Movie')
+        self.assertEqual(movie.content_type, 'movie')
+
+    def test_sparse_details_keep_existing_poster_and_overview(self):
+        movie = Movie.objects.create(
+            tmdb_id=700, title='Rich',
+            poster_path='https://img.example/old.jpg',
+            overview='Old overview',
+        )
+        details = {'title': 'Rich', 'type': 'movie', 'original_language': 'ta'}
+        with patch.object(watchmode, 'status', return_value={'quota': 2500, 'quotaUsed': 0}), \
+             patch.object(watchmode, 'genres', return_value=[]), \
+             patch.object(watchmode, 'list_titles', return_value={
+                 'titles': [{'id': 4, 'tmdb_id': 700, 'title': 'Rich'}],
+                 'total_pages': 1,
+             }), \
+             patch.object(watchmode, 'title_details', return_value=details), \
+             patch.object(watchmode, 'title_cast_crew', return_value=[]):
+            call_command('sync_watchmode', pages=1, limit=1)
+        movie.refresh_from_db()
+        self.assertEqual(movie.poster_url, 'https://img.example/old.jpg')
+        self.assertEqual(movie.overview, 'Old overview')
+
+    def test_language_fallback_when_api_omits_language(self):
+        defaults = movie_defaults_from_watchmode(
+            {'id': 1, 'tmdb_id': 5, 'type': 'movie'},
+            {'title': 'X', 'type': 'movie'},
+            fallback_language='ta',
+        )
+        self.assertEqual(defaults['language'], 'ta')
+        # Several languages requested: guessing could mis-file the title.
+        defaults = movie_defaults_from_watchmode(
+            {'id': 1, 'type': 'movie'}, {'title': 'X', 'type': 'movie'}
+        )
+        self.assertEqual(defaults['language'], 'other')
+
+    def test_unsafe_poster_and_trailer_urls_are_rejected(self):
+        defaults = movie_defaults_from_watchmode(
+            {'id': 1, 'type': 'movie'},
+            {
+                'title': 'X', 'type': 'movie',
+                'poster': 'javascript:alert(1)',
+                'trailer': 'javascript:alert(2)',
+                'backdrop': 'data:text/html,x',
+            },
+        )
+        self.assertEqual(defaults['poster_path'], '')
+        self.assertEqual(defaults['trailer_url'], '')
+        self.assertEqual(defaults['backdrop_path'], '')
