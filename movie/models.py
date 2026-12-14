@@ -341,8 +341,11 @@ class ReviewAnalysis(models.Model):
     Cached per-movie analysis of user reviews ("should I watch this?").
 
     Produced on demand by movie/services/review_ai.py and stored so the detail
-    page never waits on an LLM call on a warm load. `review_count` is the cache
-    key: when a new review arrives the count changes and the row is rebuilt.
+    page never waits on an LLM call on a warm load. `reviews_fingerprint` is
+    the cache key: it folds in the review count, newest id, rating total and
+    newest timestamp, so adds, deletes and rating changes all rebuild the row.
+    Rows written before the field existed carry an empty fingerprint and fall
+    back to the old count-only rule until they rebuild.
 
     `source` records how it was produced, which is what makes the feature
     trustworthy rather than a black box:
@@ -371,6 +374,7 @@ class ReviewAnalysis(models.Model):
     average_rating = models.FloatField(default=0.0)
     source         = models.CharField(max_length=10, choices=SOURCE_CHOICES, default=SOURCE_LEXICON)
     review_count   = models.IntegerField(default=0)
+    reviews_fingerprint = models.CharField(max_length=64, blank=True, default='')
     model_used     = models.CharField(max_length=120, blank=True, default='')
     created_at     = models.DateTimeField(auto_now_add=True)
     updated_at     = models.DateTimeField(auto_now=True)
