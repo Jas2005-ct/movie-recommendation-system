@@ -138,13 +138,24 @@ def is_available() -> bool:
 # The document a movie is embedded as. Weighted by *order*: models attend to
 # what comes first, so title/tagline lead and housekeeping fields trail.
 def build_document(movie) -> str:
-    """Flatten a Movie into the text the embedding model reads."""
-    genres = ", ".join(movie.genres.values_list("name", flat=True))
+    """Flatten a Movie into the text the embedding model reads.
+
+    Uses ``movie.genres.all()`` / ``movie.crew.all()`` so a caller that ran
+    ``prefetch_related('genres', 'crew__person')`` (``sync_embeddings``) issues
+    zero extra queries here; standalone callers still get a single JOIN for
+    the crew instead of one query per row.
+    """
+    genres = ", ".join(g.name for g in movie.genres.all())
+
+    crew = movie.crew.all()
+    if 'crew' not in getattr(movie, '_prefetched_objects_cache', {}):
+        crew = crew.select_related('person')
 
     people = []
-    for crew in movie.crew.select_related("person"):
-        if crew.person.name not in people:
-            people.append(crew.person.name)
+    for row in crew:
+        name = row.person.name if row.person else ''
+        if name and name not in people:
+            people.append(name)
 
     parts = [
         movie.title,
@@ -199,20 +210,35 @@ def embed_texts(texts: Sequence[str]) -> list[list[float]] | None:
 
 
 def embed_query(text: str) -> list[float] | None:
-    """Embed a search query, memoised in the Django cache."""
+    """Embed a search query, memoised in the Django cache.
+
+    The cache key folds in ``document_key`` (and therefore EMBEDDING_MODEL),
+    so switching models can never serve old-model query vectors against
+    newly re-embedded documents. Every cache access is guarded: Redis can
+    die after the one-off reachability probe at settings import, and a
+    search must degrade to an uncached embed rather than 500.
+    """
     text = " ".join((text or "").split())
     if not text or not _enabled():
         return None
 
-    cache_key = f"{QUERY_CACHE_PREFIX}:{hashlib.sha256(text.encode()).hexdigest()}"
-    cached = cache.get(cache_key)
+    cache_key = f"{QUERY_CACHE_PREFIX}:{document_key(text)}"
+    try:
+        cached = cache.get(cache_key)
+    except Exception:
+        logger.warning("Query-vector cache read failed; embedding uncached",
+                       exc_info=True)
+        cached = None
     if cached is not None:
         return cached
 
     vectors = embed_texts([text])
     if not vectors:
         return None
-    cache.set(cache_key, vectors[0], QUERY_CACHE_TTL)
+    try:
+        cache.set(cache_key, vectors[0], QUERY_CACHE_TTL)
+    except Exception:
+        logger.warning("Query-vector cache write failed", exc_info=True)
     return vectors[0]
 
 
@@ -233,7 +259,11 @@ def loads(payload: str | None) -> list[float] | None:
         return None
     if not isinstance(value, list) or len(value) != EMBEDDING_DIM:
         return None
-    return [float(x) for x in value]
+    try:
+        return [float(x) for x in value]
+    except (TypeError, ValueError):
+        # One malformed element (a string, null) must not 500 /search/.
+        return None
 
 
 # ---------------------------------------------------------------------------
