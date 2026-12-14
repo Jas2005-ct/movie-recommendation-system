@@ -12,7 +12,7 @@ from .management.commands.sync_watchmode import (
     parse_watchmode_date,
     resolve_language_codes,
 )
-from .models import EmotionLog, Genre, Movie, MovieGenre, Review, WatchHistory
+from .models import EmotionLog, Genre, Movie, MovieGenre, Person, Review, WatchHistory
 from .services import watchmode
 
 
@@ -275,6 +275,29 @@ class WatchmodeSyncTests(TestCase):
             info={'full_name': 'Test Person', 'date_of_birth': 'February 2'},
         )
         self.assertIsNone(person.birthday)
+
+    def test_person_lookup_tolerates_duplicate_names(self):
+        # Person.name is not unique (homonyms; TMDB-created rows), and the
+        # name fallback used to crash the whole sync with
+        # MultipleObjectsReturned on the second same-named row.
+        Person.objects.create(name='Test Person')
+        duplicate = Person.objects.create(name='Test Person', popularity=5.0)
+        command = WatchmodeCommand()
+
+        person = command._person(
+            {'person_id': 1, 'full_name': 'Test Person'}, info={},
+        )
+        self.assertEqual(person.pk, duplicate.pk)  # most popular row wins
+        self.assertEqual(Person.objects.filter(name='Test Person').count(), 2)
+
+        # No match at all → exactly one new row is created.
+        created = command._person(
+            {'person_id': 2, 'full_name': 'Fresh Person'}, info={},
+        )
+        self.assertEqual(
+            Person.objects.filter(name='Fresh Person').count(), 1,
+        )
+        self.assertEqual(created.name, 'Fresh Person')
 
     @override_settings(WATCHMODE_API_KEY='test-key')
     def test_404_is_not_retried(self):

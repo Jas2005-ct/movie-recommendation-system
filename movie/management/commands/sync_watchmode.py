@@ -460,5 +460,16 @@ class Command(BaseCommand):
         if tmdb_id:
             person, _ = Person.objects.update_or_create(tmdb_id=tmdb_id, defaults=fields)
         else:
-            person, _ = Person.objects.get_or_create(name=name, defaults=fields)
+            # Person.name is not unique — homonyms are legitimate, and the
+            # TMDB sync creates people without one — so get_or_create(name=…)
+            # raised MultipleObjectsReturned on the second same-named row and
+            # killed the whole sync. Reuse the most popular existing row
+            # (matching Person.Meta ordering), creating only if there is none.
+            person = (
+                Person.objects.filter(name=name)
+                .order_by('-popularity', 'id')
+                .first()
+            )
+            if person is None:
+                person = Person.objects.create(**fields)
         return person
