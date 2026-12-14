@@ -463,8 +463,9 @@ class Command(BaseCommand):
             # Person.name is not unique — homonyms are legitimate, and the
             # TMDB sync creates people without one — so get_or_create(name=…)
             # raised MultipleObjectsReturned on the second same-named row and
-            # killed the whole sync. Reuse the most popular existing row
-            # (matching Person.Meta ordering), creating only if there is none.
+            # killed the whole sync. Pick the most popular existing row with a
+            # deterministic id tie-break (Meta orders by name, which is not
+            # unique), creating only if there is none at all.
             person = (
                 Person.objects.filter(name=name)
                 .order_by('-popularity', 'id')
@@ -472,4 +473,13 @@ class Command(BaseCommand):
             )
             if person is None:
                 person = Person.objects.create(**fields)
+            else:
+                # Reused row: fill in blanks from this credit (gender,
+                # biography, …) without ever clobbering data already there.
+                for key, value in fields.items():
+                    if key == 'name' or not value:
+                        continue
+                    if getattr(person, key) in ('', None):
+                        setattr(person, key, value)
+                person.save()
         return person

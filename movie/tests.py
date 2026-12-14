@@ -290,6 +290,29 @@ class WatchmodeSyncTests(TestCase):
         self.assertEqual(person.pk, duplicate.pk)  # most popular row wins
         self.assertEqual(Person.objects.filter(name='Test Person').count(), 2)
 
+        # Equal popularity → lowest id wins (deterministic tie-break).
+        Person.objects.update(popularity=0.0)
+        tie = command._person(
+            {'person_id': 1, 'full_name': 'Test Person'}, info={},
+        )
+        self.assertEqual(
+            tie.pk, Person.objects.filter(name='Test Person')
+            .order_by('id').first().pk,
+        )
+
+        # Reusing a row fills its blanks from later credits, but never
+        # clobbers what is already stored.
+        tie.gender = 1
+        tie.save()
+        command._person(
+            {'person_id': 1, 'full_name': 'Test Person'},
+            info={'full_name': 'Test Person', 'gender': 'm',
+                  'biography': 'A short life.'},
+        )
+        tie.refresh_from_db()
+        self.assertEqual(tie.gender, 1)              # untouched
+        self.assertEqual(tie.biography, 'A short life.')  # blank filled
+
         # No match at all → exactly one new row is created.
         created = command._person(
             {'person_id': 2, 'full_name': 'Fresh Person'}, info={},
