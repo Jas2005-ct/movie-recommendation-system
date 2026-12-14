@@ -8,12 +8,28 @@ No view imports this module — all user-facing data still comes from the local 
 
 import logging
 import time
+from urllib.parse import quote
 
 import requests
 from django.conf import settings
 
 BASE_URL = "https://api.watchmode.com/v1"
 logger = logging.getLogger(__name__)
+
+# Watchmode's free tier allows ~120 requests/minute. The spacing is enforced
+# here, at the request level, so every call path (details, cast, person, list)
+# stays under the limit no matter how many requests a single title costs.
+MIN_REQUEST_INTERVAL = 0.5  # seconds
+_last_request_at = 0.0
+
+
+def _throttle():
+    """Sleep just enough to keep the request rate at or below the limit."""
+    global _last_request_at
+    wait = MIN_REQUEST_INTERVAL - (time.monotonic() - _last_request_at)
+    if wait > 0:
+        time.sleep(wait)
+    _last_request_at = time.monotonic()
 
 
 class WatchmodeError(Exception):
@@ -32,6 +48,7 @@ def _get(path, params=None, max_retries=3):
 
     for attempt in range(max_retries):
         try:
+            _throttle()
             response = requests.get(
                 url,
                 params=params,
@@ -51,7 +68,8 @@ def _get(path, params=None, max_retries=3):
                         wait = float(retry_after) if retry_after else 2 ** attempt
                     except ValueError:
                         wait = 2 ** attempt
-                    wait = min(wait, 15)
+                    # Clamp on both ends: Retry-After can be negative or huge.
+                    wait = min(max(wait, 0.0), 15)
                     logger.warning(
                         'Watchmode returned %s for %s; retrying in %ss',
                         status, path, wait,
@@ -61,8 +79,10 @@ def _get(path, params=None, max_retries=3):
                 raise WatchmodeError(
                     f'Watchmode HTTP {status} for {path} after retries.'
                 )
-            response.raise_for_status()
-            return response.json()
+            try:
+                return response.json()
+            except ValueError:
+                raise WatchmodeError(f'Watchmode returned malformed JSON for {path}.')
         except WatchmodeError:
             raise
         except requests.RequestException as exc:
@@ -91,14 +111,14 @@ def list_titles(**params):
 
 def title_details(title_id):
     """Full metadata for a Watchmode title ID (1 credit)."""
-    return _get(f'/title/{title_id}/details/')
+    return _get(f'/title/{quote(str(title_id), safe="")}/details/')
 
 
 def title_cast_crew(title_id):
     """Cast and crew for a Watchmode title ID (1 credit)."""
-    return _get(f'/title/{title_id}/cast-crew/')
+    return _get(f'/title/{quote(str(title_id), safe="")}/cast-crew/')
 
 
 def person(person_id):
     """Person metadata including gender and TMDB ID (1 credit)."""
-    return _get(f'/person/{person_id}/')
+    return _get(f'/person/{quote(str(person_id), safe="")}/')
