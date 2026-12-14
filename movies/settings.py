@@ -247,6 +247,10 @@ STATIC_URL      = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT     = os.path.join(BASE_DIR, 'assets')
 
+# WhiteNoise warns on startup if STATIC_ROOT does not exist yet (it is
+# gitignored, so a fresh clone never has it). Create it at import time.
+os.makedirs(STATIC_ROOT, exist_ok=True)
+
 # Media & Storage settings for Django 4.2+ (Media on Cloudinary, Static on WhiteNoise)
 MEDIA_URL  = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
