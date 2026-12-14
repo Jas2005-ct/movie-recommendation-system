@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [development, master]
+  pull_request:
+    branches: [development, master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    env:
+      # Tests run on SQLite (no DATABASE_URL) and never hit the network:
+      # TMDB/Watchmode/OpenRouter calls are mocked or overridden per class.
+      SECRET_KEY: ci-test-secret-key
+      DEBUG: "true"
+      TMDB_API_KEY: ""
+      DATABASE_URL: ""
+      REDIS_URL: ""
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Django system check
+        run: uv run python manage.py check
+
+      - name: Check for missing migrations
+        run: uv run python manage.py makemigrations --check --dry-run
+
+      - name: Run tests
+        run: uv run python manage.py test movie --verbosity 2
