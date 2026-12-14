@@ -95,7 +95,11 @@ def rrf_fuse(
     return sorted(scores, key=lambda doc_id: -scores[doc_id])
 
 
-def fuse(keyword_ids: list[int], semantic_ids: list[int]) -> tuple[list[int], str]:
+def fuse(
+    keyword_ids: list[int],
+    semantic_ids: list[int],
+    weights: list[float] | None = None,
+) -> tuple[list[int], str]:
     """Merge both retrievers, degrading gracefully to whichever one ran.
 
     Returns ``(ordered_ids, mode)`` where mode is what actually happened:
@@ -104,6 +108,8 @@ def fuse(keyword_ids: list[int], semantic_ids: list[int]) -> tuple[list[int], st
     house"* legitimately matches no literal words).
 
     Keyword leads the fusion so exact-title matches keep tie-break priority.
+    ``weights`` defaults to equal weighting of the two signals; pass
+    ``[keyword_weight, semantic_weight]`` to bias the merge.
 
     NOTE: keyword retrieval itself stays in movie/views.py rather than here,
     because it must read ``movie.views.connection`` / ``SearchQuery`` for the
@@ -113,7 +119,7 @@ def fuse(keyword_ids: list[int], semantic_ids: list[int]) -> tuple[list[int], st
         return list(keyword_ids), 'keyword'
     if not keyword_ids:
         return list(semantic_ids), 'semantic'
-    return rrf_fuse([keyword_ids, semantic_ids]), 'hybrid'
+    return rrf_fuse([keyword_ids, semantic_ids], weights=weights), 'hybrid'
 
 
 def semantic_ids(query: str, limit: int = CANDIDATE_LIMIT) -> list[int]:

@@ -121,17 +121,19 @@ def _paginate_ids(request, ordered_ids, per_page: int = 24):
 
     ``Paginator`` accepts any ordered sequence, so RRF order survives paging
     — unlike re-querying, which would silently fall back to SQL ordering.
+    Only the current page's rows are fetched from the database.
     """
     if not ordered_ids:
         return [], Paginator([], per_page).get_page(request.GET.get('page', 1))
 
-    preserved = {m.tmdb_id: m for m in Movie.objects.filter(tmdb_id__in=ordered_ids)}
-    # Re-order in Python: ``WHERE tmdb_id IN (...)`` returns no useful order.
-    ordered = [preserved[i] for i in ordered_ids if i in preserved]
-
-    paginator = Paginator(ordered, per_page)
+    paginator = Paginator(ordered_ids, per_page)
     page_obj = paginator.get_page(request.GET.get('page', 1))
-    return [_movie_to_dict(m) for m in page_obj.object_list], page_obj
+    page_ids = list(page_obj.object_list)
+
+    preserved = {m.tmdb_id: m for m in Movie.objects.filter(tmdb_id__in=page_ids)}
+    # Re-order in Python: ``WHERE tmdb_id IN (...)`` returns no useful order.
+    ordered = [preserved[i] for i in page_ids if i in preserved]
+    return [_movie_to_dict(m) for m in ordered], page_obj
 
 
 # =============================================================================

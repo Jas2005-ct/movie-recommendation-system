@@ -14,9 +14,10 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# True under `manage.py test`. Used to keep the ONNX embedding model download
-# (~90MB of weights) out of the test process — tests inject their own stub.
-TESTING = 'test' in sys.argv
+# True under `manage.py test` (and pytest, via sys.modules) — used to keep the
+# ONNX embedding model download (~90MB of weights) out of the test process.
+# Tests inject their own stub via `reset_for_tests()` + a direct assignment.
+TESTING = 'test' in sys.argv or 'pytest' in sys.modules
 
 SECRET_KEY = os.environ.get('SECRET_KEY', '')
 DEBUG      = os.environ.get('DEBUG', 'False').lower() in ('true', '1', 'yes')

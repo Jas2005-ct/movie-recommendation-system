@@ -48,15 +48,17 @@ class Command(BaseCommand):
         if options['limit']:
             queryset = queryset[:options['limit']]
 
-        pending = []
+        # Pass 1: decide what needs embedding, keeping only primary keys and
+        # fingerprints — document text is rebuilt per batch below, so memory
+        # stays bounded by the batch size rather than the whole catalog.
         skipped = 0
+        pending: dict[int, str] = {}
         for movie in queryset:
-            text = embeddings.build_document(movie)
-            key = embeddings.document_key(text)
+            key = embeddings.document_key(embeddings.build_document(movie))
             if not options['force'] and movie.embedding_key == key and movie.embedding:
                 skipped += 1
-                continue
-            pending.append((movie, text, key))
+            else:
+                pending[movie.pk] = key
 
         if not pending:
             self.stdout.write(self.style.SUCCESS(
@@ -71,17 +73,16 @@ class Command(BaseCommand):
 
         batch_size = max(1, options['batch_size'])
         written = failed = 0
+        chunk: list[tuple] = []
 
-        with tqdm(total=len(pending), unit='movie', disable=not self.stderr.isatty()) as bar:
-            for start in range(0, len(pending), batch_size):
-                chunk = pending[start:start + batch_size]
-                vectors = embeddings.embed_texts([text for _, text, _ in chunk])
-
-                if vectors is None:
-                    failed += len(chunk)
-                    bar.update(len(chunk))
-                    continue
-
+        def flush():
+            nonlocal written, failed, chunk
+            if not chunk:
+                return
+            vectors = embeddings.embed_texts([text for _, text, _ in chunk])
+            if vectors is None:
+                failed += len(chunk)
+            else:
                 # `chunk` holds (movie, text, key) tuples; bulk_update needs
                 # the model instances themselves.
                 movies = []
@@ -89,10 +90,20 @@ class Command(BaseCommand):
                     movie.embedding = embeddings.dumps(vector)
                     movie.embedding_key = key
                     movies.append(movie)
-
                 Movie.objects.bulk_update(movies, ['embedding', 'embedding_key'])
                 written += len(chunk)
-                bar.update(len(chunk))
+            chunk = []
+
+        with tqdm(total=len(pending), unit='movie', disable=not self.stderr.isatty()) as bar:
+            for movie in queryset:
+                if movie.pk not in pending:
+                    continue
+                text = embeddings.build_document(movie)
+                chunk.append((movie, text, pending[movie.pk]))
+                bar.update(1)
+                if len(chunk) >= batch_size:
+                    flush()
+            flush()
 
         if failed:
             self.stdout.write(self.style.WARNING(
