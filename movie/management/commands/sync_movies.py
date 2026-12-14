@@ -55,7 +55,27 @@ class Command(BaseCommand):
         # point while keeping the original TMDB sync intact as a fallback.
         if settings.MOVIE_DATA_PROVIDER == 'watchmode':
             self.stdout.write('Provider: watchmode (MOVIE_DATA_PROVIDER)')
-            call_command('sync_watchmode', pages=options['pages'])
+            if options['tv_pages']:
+                self.stdout.write(
+                    '  Note: --tv-pages is ignored; Watchmode syncs movies and'
+                    ' TV together.'
+                )
+            if options['skip_details']:
+                self.stdout.write(
+                    '  Note: --skip-details maps to --skip-cast for Watchmode.'
+                )
+            if options['pages'] > 2:
+                self.stdout.write(self.style.WARNING(
+                    f'  Note: forwarding --pages {options["pages"]} to'
+                    ' sync_watchmode (~100 credits/page; its default is 2).'
+                ))
+            call_command(
+                'sync_watchmode',
+                pages=options['pages'],
+                skip_cast=options['skip_details'],
+                stdout=self.stdout,
+                stderr=self.stderr,
+            )
             return
 
         pages         = options['pages']
