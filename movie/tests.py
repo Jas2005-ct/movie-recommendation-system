@@ -12,7 +12,7 @@ from .management.commands.sync_watchmode import (
     parse_watchmode_date,
     resolve_language_codes,
 )
-from .models import EmotionLog, Genre, Movie, MovieGenre, Review, WatchHistory
+from .models import EmotionLog, Genre, Movie, MovieGenre, Person, Review, WatchHistory
 from .services import watchmode
 
 
@@ -275,6 +275,52 @@ class WatchmodeSyncTests(TestCase):
             info={'full_name': 'Test Person', 'date_of_birth': 'February 2'},
         )
         self.assertIsNone(person.birthday)
+
+    def test_person_lookup_tolerates_duplicate_names(self):
+        # Person.name is not unique (homonyms; TMDB-created rows), and the
+        # name fallback used to crash the whole sync with
+        # MultipleObjectsReturned on the second same-named row.
+        Person.objects.create(name='Test Person')
+        duplicate = Person.objects.create(name='Test Person', popularity=5.0)
+        command = WatchmodeCommand()
+
+        person = command._person(
+            {'person_id': 1, 'full_name': 'Test Person'}, info={},
+        )
+        self.assertEqual(person.pk, duplicate.pk)  # most popular row wins
+        self.assertEqual(Person.objects.filter(name='Test Person').count(), 2)
+
+        # Equal popularity → lowest id wins (deterministic tie-break).
+        Person.objects.update(popularity=0.0)
+        tie = command._person(
+            {'person_id': 1, 'full_name': 'Test Person'}, info={},
+        )
+        self.assertEqual(
+            tie.pk, Person.objects.filter(name='Test Person')
+            .order_by('id').first().pk,
+        )
+
+        # Reusing a row fills its blanks from later credits, but never
+        # clobbers what is already stored.
+        tie.gender = 1
+        tie.save()
+        command._person(
+            {'person_id': 1, 'full_name': 'Test Person'},
+            info={'full_name': 'Test Person', 'gender': 'm',
+                  'biography': 'A short life.'},
+        )
+        tie.refresh_from_db()
+        self.assertEqual(tie.gender, 1)              # untouched
+        self.assertEqual(tie.biography, 'A short life.')  # blank filled
+
+        # No match at all → exactly one new row is created.
+        created = command._person(
+            {'person_id': 2, 'full_name': 'Fresh Person'}, info={},
+        )
+        self.assertEqual(
+            Person.objects.filter(name='Fresh Person').count(), 1,
+        )
+        self.assertEqual(created.name, 'Fresh Person')
 
     @override_settings(WATCHMODE_API_KEY='test-key')
     def test_404_is_not_retried(self):
