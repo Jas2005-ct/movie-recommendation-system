@@ -523,10 +523,12 @@ class ReviewAnalysisTests(TestCase):
 
     def test_insight_never_raises_on_bad_cached_data(self):
         movie = self._movie_and_reviews()
-        # Corrupt the cached row the way a buggy writer might.
+        # Corrupt the cached row the way a buggy writer might, stamped with a
+        # current fingerprint so the (valid) cache serves it as-is.
         ReviewAnalysis.objects.create(
             movie=movie, aspects='not a list', summary='ok',
             review_count=3,
+            reviews_fingerprint=review_ai._reviews_state(movie)[1],
         )
         insight = review_ai.insight_for_view(movie)
         self.assertIsNotNone(insight)
@@ -750,6 +752,35 @@ class ReviewAILlmTests(TestCase):
         self.assertFalse(llm.called)          # nothing ran on the request path
         self.assertEqual(len(started), 1)
         self.assertEqual(started[0][0], review_ai._llm_refresh)
+        # The recording thread never ran its target, so return the slot it
+        # took; otherwise this process-wide counter would leak into later tests.
+        review_ai._refreshes_active = 0
+
+    @override_settings(OPENROUTER_API_KEY='test-key', TESTING=False)
+    def test_background_refresh_is_capped(self):
+        # With the cap already full, a cache miss must still serve the
+        # offline analysis and simply not spawn another thread.
+        movie = self._movie()
+        started = []
+
+        class _RecordingThread:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                started.append(True)
+
+        review_ai._refreshes_active = review_ai._MAX_LLM_REFRESHES
+        try:
+            with patch.object(review_ai.threading, 'Thread', _RecordingThread), \
+                 patch.object(review_ai, '_llm_analysis') as llm:
+                analysis = review_ai.analyse_movie(movie)
+        finally:
+            review_ai._refreshes_active = 0
+
+        self.assertEqual(analysis.source, ReviewAnalysis.SOURCE_LEXICON)
+        self.assertEqual(started, [])
+        self.assertFalse(llm.called)
 
 
 # ---------------------------------------------------------------------------
@@ -776,6 +807,7 @@ class ReviewInsightTemplateTests(TestCase):
             sentiment='positive', positive_pct=90,
             average_rating=5.0, source=ReviewAnalysis.SOURCE_LLM,
             review_count=1,
+            reviews_fingerprint=review_ai._reviews_state(movie)[1],
         )
 
         response = self.client.get(reverse('movie_detail', args=[movie.tmdb_id]))

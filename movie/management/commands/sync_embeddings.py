@@ -51,6 +51,9 @@ class Command(BaseCommand):
         # Pass 1: decide what needs embedding, keeping only primary keys and
         # fingerprints — document text is rebuilt per batch below, so memory
         # stays bounded by the batch size rather than the whole catalog.
+        # Deliberate trade-off: each pending document is built twice, but
+        # build_document is pure string work (no model call), so paying that
+        # twice beats holding every document in memory at once.
         skipped = 0
         pending: dict[int, str] = {}
         for movie in queryset:

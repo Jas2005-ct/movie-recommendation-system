@@ -19,6 +19,12 @@ Two analysis paths produce the same output shape:
    whenever the LLM is unavailable, rate-limited, unconfigured or returns
    nonsense — which is also why tests never touch the network.
 
+Prompt-injection posture: review text is delimited and declared untrusted,
+output is schema-validated and length-capped. That *mitigates* injection —
+a hostile review can still influence the wording of the summary inside
+those bounds, which is why the source badge always states which path
+produced the numbers.
+
 Because path 2 always exists, the feature degrades instead of breaking:
 the page renders an honest "Local sentiment model" badge rather than
 silencing the whole section.
@@ -90,6 +96,11 @@ MAX_ASPECT_NAME_CHARS = 40
 # One OpenRouter client per (key, timeout); rebuilt only when either changes.
 _llm_client = None
 _llm_client_config: tuple | None = None
+
+# Concurrency cap for background LLM refreshes (see _spawn_llm_refresh).
+_MAX_LLM_REFRESHES = 2
+_refreshes_active = 0
+_refreshes_lock = threading.Lock()
 
 
 # =============================================================================
@@ -182,13 +193,10 @@ def _reviews_state(movie: Movie) -> tuple[int, str | None]:
 
 
 def _cache_is_valid(existing: ReviewAnalysis, count: int, fingerprint: str) -> bool:
-    if existing.review_count != count:
-        return False
-    if not existing.reviews_fingerprint:
-        # Legacy row written before fingerprints existed: honour the
-        # count-only rule it was created under until it rebuilds.
-        return True
-    return existing.reviews_fingerprint == fingerprint
+    # Strict equality — including legacy rows with an empty fingerprint, which
+    # are therefore rebuilt once (stamping them) instead of staying stale
+    # until the review count happens to change.
+    return existing.review_count == count and existing.reviews_fingerprint == fingerprint
 
 
 def _store_analysis(
@@ -217,11 +225,38 @@ def _store_analysis(
 
 
 def _spawn_llm_refresh(movie: Movie) -> None:
-    thread = threading.Thread(
-        target=_llm_refresh, args=(movie.pk,),
-        daemon=True, name='review-ai-llm',
-    )
-    thread.start()
+    """Start a background LLM refresh, bounded to ``_MAX_LLM_REFRESHES``.
+
+    The cap matters because a crawler walking detail pages would otherwise
+    open one OpenRouter call per cache miss at once. When no slot is free
+    the offline result stays served; the upgrade simply waits for the next
+    review change on that movie.
+    """
+    global _refreshes_active
+
+    with _refreshes_lock:
+        if _refreshes_active >= _MAX_LLM_REFRESHES:
+            logger.debug(
+                "LLM refresh for movie %s skipped (%d already in flight)",
+                movie.tmdb_id, _refreshes_active,
+            )
+            return
+        _refreshes_active += 1
+    try:
+        thread = threading.Thread(
+            target=_llm_refresh, args=(movie.pk,),
+            daemon=True, name='review-ai-llm',
+        )
+        thread.start()
+    except Exception:
+        _release_refresh_slot()
+        logger.exception("Could not start LLM refresh for movie %s", movie.tmdb_id)
+
+
+def _release_refresh_slot() -> None:
+    global _refreshes_active
+    with _refreshes_lock:
+        _refreshes_active -= 1
 
 
 def _llm_refresh(movie_pk: int) -> None:
@@ -250,6 +285,12 @@ def _llm_refresh(movie_pk: int) -> None:
         logger.exception(
             "Background review-ai refresh failed for movie %s", movie_pk
         )
+    finally:
+        # Threads own their DB connection: without this, heavy churn would
+        # accumulate connections until the pool exhausted.
+        from django.db import connections
+        connections.close_all()
+        _release_refresh_slot()
 
 
 def _llm_configured() -> bool:
