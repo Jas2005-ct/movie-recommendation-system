@@ -5,6 +5,7 @@ User-facing pages are rendered from templates; Django REST Framework is
 registered so the serializers module remains available.
 """
 
+import sys
 from pathlib import Path
 import os
 from django.core.exceptions import ImproperlyConfigured
@@ -12,6 +13,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# True under `manage.py test` (and pytest, via sys.modules) — used to keep the
+# ONNX embedding model download (~90MB of weights) out of the test process.
+# Tests inject their own stub via `reset_for_tests()` + a direct assignment.
+TESTING = 'test' in sys.argv or 'pytest' in sys.modules
 
 SECRET_KEY = os.environ.get('SECRET_KEY', '')
 DEBUG      = os.environ.get('DEBUG', 'False').lower() in ('true', '1', 'yes')
@@ -29,6 +35,41 @@ MOVIE_DATA_PROVIDER = os.environ.get('MOVIE_DATA_PROVIDER', 'tmdb').strip().lowe
 
 # Watchmode (free Developer plan: non-commercial use with attribution).
 WATCHMODE_API_KEY = os.environ.get('WATCHMODE_API_KEY', '')
+
+
+# =============================================================================
+# AI features (Phase 1)
+# =============================================================================
+
+def _flag(name: str, default: str = 'True') -> bool:
+    return os.environ.get(name, default).strip().lower() in ('true', '1', 'yes', 'on')
+
+
+# Semantic (embedding) search. Turning this off makes /search/ behave exactly
+# like the original keyword-only search — a useful kill switch if the ONNX
+# model can't be loaded (offline dev, broken model cache).
+SEMANTIC_SEARCH_ENABLED = _flag('SEMANTIC_SEARCH_ENABLED')
+
+# Aspect-level review analysis on the movie detail page.
+# Safe to leave on: with no OPENROUTER_API_KEY the service uses the offline
+# lexicon/TextBlob path instead, so no network call is ever made.
+REVIEW_AI_ENABLED = _flag('REVIEW_AI_ENABLED')
+
+# OpenRouter (OpenAI-compatible). The free tier is enough for this feature —
+# results are cached per movie in ReviewAnalysis and only recomputed when a
+# new review arrives. Optional: unset key ⇒ lexicon fallback.
+#
+# Default slug is verified against GET /api/v1/models; free models churn, so
+# if OpenRouter starts returning 404 for this one, either pick another
+# ``:free`` slug here or pay for the non-free variant. The feature degrades
+# to the offline lexicon path either way rather than erroring.
+OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '')
+OPENROUTER_MODEL = os.environ.get(
+    'OPENROUTER_MODEL', 'google/gemma-4-31b-it:free'
+)
+# Fail fast rather than holding the detail page open while a free-tier model
+# is rate-limited or slow.
+LLM_TIMEOUT_SECONDS = float(os.environ.get('LLM_TIMEOUT_SECONDS', '20'))
 
 ALLOWED_HOSTS = [
     host.strip().replace('https://', '').replace('http://', '')
@@ -128,12 +169,54 @@ else:
 # Caching — simple in-memory cache (data is in DB, no need for file cache)
 # =============================================================================
 
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-        'LOCATION': 'movie-cache',
+# Cache backend.
+#
+# Redis when REDIS_URL is set *and reachable*, otherwise Django's in-process
+# cache.
+#
+# Why this matters in production: LocMemCache is a plain dict inside ONE
+# process. Gunicorn forks several workers, each with its own dict, so a query
+# embedded in worker 1 is invisible to worker 2 — and every deploy/restart
+# empties them all. Sharing the cache means only the first worker to see a
+# search phrase pays the embedding cost.
+#
+# The reachability probe exists because .env.example ships with REDIS_URL
+# filled in while Redis itself is often never installed. Keying the backend
+# off the variable alone would make every cache access raise ConnectionError
+# and take the whole site down; we would rather quietly use the local cache.
+def _redis_reachable(url: str) -> bool:
+    """True only if Redis actually answers a PING within 300ms."""
+    try:
+        import redis
+        client = redis.Redis.from_url(
+            url, socket_connect_timeout=0.3, socket_timeout=0.3,
+        )
+        return bool(client.ping())
+    except Exception:
+        return False
+
+
+_redis_url = os.environ.get('REDIS_URL', '').strip()
+if _redis_url and _redis_reachable(_redis_url):
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': _redis_url,
+        }
     }
-}
+else:
+    if _redis_url:
+        import logging
+        logging.getLogger(__name__).warning(
+            'REDIS_URL is set but Redis did not answer PING — using the '
+            'local in-process cache instead.'
+        )
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'movie-cache',
+        }
+    }
 
 # =============================================================================
 # Auth

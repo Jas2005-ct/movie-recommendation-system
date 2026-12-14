@@ -20,6 +20,9 @@ from django.db import models
 from django.db.models import Prefetch
 
 from .models import Movie, Genre, MovieGenre, Review, WatchHistory, EmotionLog
+from .services import search as search_service
+from .services.search import CANDIDATE_LIMIT
+from .services.review_ai import insight_for_view
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +72,68 @@ def _get_paginated_movies(request, qs, per_page: int = 24):
     result = [_movie_to_dict(m) for m in page_obj.object_list]
             
     return result, page_obj
+
+
+def _keyword_queryset(query: str):
+    """Keyword retrieval: Postgres full-text search with safe fallbacks.
+
+    Kept in views.py (not in services/search.py) because the SQLite path and
+    the malformed-tsquery path read the module-level ``connection`` and
+    ``SearchQuery`` names, which tests patch in place.
+
+    Returns a queryset ordered by relevance — the first list fed to the
+    hybrid rank fusion.
+    """
+    use_fts = connection.vendor == 'postgresql'
+    if use_fts:
+        # PostgreSQL Full-Text Search: title (A) weighted above overview (B).
+        vector = SearchVector('title', weight='A') + \
+                 SearchVector('overview', weight='B')
+        try:
+            search_query = SearchQuery(query)
+        except ValidationError:
+            # The user entered characters the TS query parser rejects.
+            use_fts = False
+
+    if use_fts:
+        return (
+            Movie.objects.annotate(rank=SearchRank(vector, search_query))
+            .filter(rank__gte=0.1, adult=False, tmdb_id__isnull=False)
+            .exclude(poster_path='')
+            .order_by('-rank', '-popularity')
+        )
+
+    # Fallback for SQLite (where FTS helpers are unsupported) and for
+    # malformed search queries that PostgreSQL cannot parse.
+    return (
+        Movie.objects.filter(
+            models.Q(title__icontains=query) |
+            models.Q(overview__icontains=query),
+            adult=False,
+        )
+        .exclude(poster_path='')
+        .order_by('-popularity', '-vote_average')
+    )
+
+
+def _paginate_ids(request, ordered_ids, per_page: int = 24):
+    """Paginate an already-ranked list of tmdb_ids (the fused result set).
+
+    ``Paginator`` accepts any ordered sequence, so RRF order survives paging
+    — unlike re-querying, which would silently fall back to SQL ordering.
+    Only the current page's rows are fetched from the database.
+    """
+    if not ordered_ids:
+        return [], Paginator([], per_page).get_page(request.GET.get('page', 1))
+
+    paginator = Paginator(ordered_ids, per_page)
+    page_obj = paginator.get_page(request.GET.get('page', 1))
+    page_ids = list(page_obj.object_list)
+
+    preserved = {m.tmdb_id: m for m in Movie.objects.filter(tmdb_id__in=page_ids)}
+    # Re-order in Python: ``WHERE tmdb_id IN (...)`` returns no useful order.
+    ordered = [preserved[i] for i in page_ids if i in preserved]
+    return [_movie_to_dict(m) for m in ordered], page_obj
 
 
 # =============================================================================
@@ -170,7 +235,12 @@ class MovieDetailHTMLView(TemplateView):
         except Exception:
             logger.exception("Could not load reviews for movie %s", movie.tmdb_id)
             context['reviews'] = []
-        
+
+        # "Should I watch this?" — aspect sentiment + one-line summary.
+        # insight_for_view() never raises and returns None when there is
+        # nothing to analyse, so a failure here can never 500 the page.
+        context['review_insight'] = insight_for_view(movie)
+
         return context
 
 
@@ -453,36 +523,24 @@ class MovieSearchView(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         query = self.request.GET.get('query', '').strip()
-        
+
         if query:
-            use_fts = connection.vendor == 'postgresql'
-            if use_fts:
-                # PostgreSQL Full-Text Search: title (A) weighted above overview (B).
-                vector = SearchVector('title', weight='A') + \
-                         SearchVector('overview', weight='B')
-                try:
-                    search_query = SearchQuery(query)
-                except ValidationError:
-                    # The user entered characters the TS query parser rejects.
-                    use_fts = False
+            # Signal 1 — keyword retrieval (Postgres FTS + safe fallbacks).
+            keyword_ids = list(
+                _keyword_queryset(query)
+                .values_list('tmdb_id', flat=True)[:CANDIDATE_LIMIT]
+            )
+            # Signal 2 — semantic retrieval (local embedding model). Returns
+            # [] when disabled, unloaded or not yet backfilled.
+            semantic_ids = search_service.semantic_ids(query)
 
-            if use_fts:
-                qs = Movie.objects.annotate(
-                    rank=SearchRank(vector, search_query)
-                ).filter(rank__gte=0.1, adult=False).order_by('-rank', '-popularity')
-            else:
-                # Fallback for SQLite (where FTS helpers are unsupported) and
-                # for malformed search queries that PostgreSQL cannot parse.
-                qs = Movie.objects.filter(
-                    models.Q(title__icontains=query) |
-                    models.Q(overview__icontains=query),
-                    adult=False,
-                ).order_by('-popularity', '-vote_average')
+            ordered_ids, mode = search_service.fuse(keyword_ids, semantic_ids)
+            movies_list, page_obj = _paginate_ids(self.request, ordered_ids, per_page=24)
+            context['search_mode'] = mode
         else:
-            qs = Movie.objects.none()
+            movies_list, page_obj = _paginate_ids(self.request, [], per_page=24)
+            context['search_mode'] = None
 
-        movies_list, page_obj = _get_paginated_movies(self.request, qs, per_page=24)
-        
         context['movies']    = movies_list
         context['page_obj']  = page_obj
         context['query']     = query

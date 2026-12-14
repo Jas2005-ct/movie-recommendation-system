@@ -415,3 +415,113 @@ main {
     color: var(--clr-accent);
     padding: 0 10px 12px;
 }
+/* ── Review intelligence (AI aspect analysis) ────────────── */
+.review-insight-card {
+    background: var(--clr-bg-glass);
+    border: 1px solid var(--clr-border);
+    border-radius: var(--r-md);
+    padding: var(--sp-md);
+    margin-bottom: var(--sp-md);
+}
+
+.insight-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-md);
+    justify-content: space-between;
+    align-items: flex-start;
+}
+
+.insight-summary { flex: 1 1 320px; min-width: 0; }
+
+.insight-badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: var(--r-sm);
+    margin-right: var(--sp-sm);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--clr-text-muted);
+}
+
+.insight-badge.positive { background: rgba(52, 211, 153, 0.16); color: #34d399; }
+.insight-badge.negative { background: rgba(248, 113, 113, 0.16); color: #f87171; }
+.insight-badge.mixed    { background: rgba(232, 184, 75, 0.16); color: var(--clr-accent); }
+
+.insight-provenance {
+    font-size: 0.72rem;
+    color: var(--clr-text-dim);
+    border-bottom: 1px dotted var(--clr-text-dim);
+    cursor: help;
+}
+
+.insight-text {
+    margin: var(--sp-sm) 0 0;
+    color: var(--clr-text);
+    line-height: 1.55;
+    font-size: 0.95rem;
+}
+
+.insight-stats {
+    display: flex;
+    gap: var(--sp-lg);
+    flex-shrink: 0;
+}
+
+.insight-stat { text-align: center; }
+.insight-stat strong {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    color: var(--clr-accent);
+}
+.insight-stat span {
+    font-size: 0.72rem;
+    color: var(--clr-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.insight-aspects {
+    margin-top: var(--sp-md);
+    padding-top: var(--sp-md);
+    border-top: 1px solid var(--clr-border-dim);
+    display: grid;
+    gap: var(--sp-sm);
+}
+
+.aspect-row {
+    display: grid;
+    grid-template-columns: 90px 1fr 48px;
+    align-items: center;
+    gap: var(--sp-sm);
+}
+
+.aspect-name {
+    font-size: 0.82rem;
+    color: var(--clr-text-muted);
+}
+
+.aspect-bar {
+    height: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: var(--r-sm);
+    overflow: hidden;
+}
+
+.aspect-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--clr-accent-dim), var(--clr-accent));
+    border-radius: var(--r-sm);
+    transition: width var(--dur-normal) var(--ease-smooth);
+}
+
+.aspect-score {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--clr-text);
+    text-align: right;
+}

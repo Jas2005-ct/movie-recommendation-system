@@ -12,6 +12,11 @@
             <h2 class="section-heading" style="margin: 0;">Search Results for <span>"{{ query }}"</span></h2>
             <p class="result-count" style="font-size: 0.85rem; color: var(--clr-text-muted); font-weight: 500;">
                 Found <span style="color: var(--clr-accent);">{{ count }}</span> result{{ count|pluralize }} in the database
+                {% if search_mode == 'hybrid' %}
+                · <span title="Keyword + semantic (embedding) results fused with Reciprocal Rank Fusion">hybrid ranking</span>
+                {% elif search_mode == 'semantic' %}
+                · <span title="Matched by meaning rather than exact words">semantic match</span>
+                {% endif %}
             </p>
         </div>
     </div>

@@ -12,12 +12,20 @@ dependencies = [
     "django==6.0.2",
     "django-cloudinary-storage==0.3.0",
     "djangorestframework==3.16.1",
+    "fastembed>=0.9.1",
     "gunicorn==25.1.0",
+    "openai>=3.57.0",
     "pillow==12.1.1",
     "psycopg2==2.9.11",
     "python-dotenv==1.2.1",
+    "redis>=8.2.0",
     "requests==2.32.5",
     "textblob==0.19.0",
+    # Directly imported by movie/management/commands/sync_embeddings.py, which
+    # runs in the deploy release phase. It currently arrives transitively via
+    # fastembed; declaring it means a fastembed resolution change cannot break
+    # `migrate && sync_embeddings` on deploy.
+    "tqdm>=4.67",
     "tzdata==2025.3",
     "whitenoise==6.11.0",
 ]

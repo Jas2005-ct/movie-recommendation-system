@@ -80,6 +80,49 @@
             <p class="review-count mt-2 mt-md-0">{% if reviews %}{{ reviews.count }} review{{ reviews.count|pluralize }}{% else %}No reviews yet{% endif %}</p>
         </div>
 
+        {% if review_insight %}
+        <!-- AI review intelligence: aspect sentiment + generated summary.
+             Rendered from the cached ReviewAnalysis row; the view guarantees
+             this value is None (never an error) when analysis is impossible. -->
+        <div class="review-insight-card" id="review-insight"
+             data-source="{{ review_insight.source }}">
+            <div class="insight-top">
+                <div class="insight-summary">
+                    <span class="insight-badge {{ review_insight.sentiment }}">
+                        {{ review_insight.sentiment_label }}
+                    </span>
+                    <span class="insight-provenance"
+                          title="How this analysis was produced">
+                        {{ review_insight.source_label }}
+                    </span>
+                    <p class="insight-text">{{ review_insight.summary }}</p>
+                </div>
+                <div class="insight-stats">
+                    <div class="insight-stat">
+                        <strong>{{ review_insight.positive_pct }}%</strong>
+                        <span>positive</span>
+                    </div>
+                    <div class="insight-stat">
+                        <strong>{{ review_insight.average_rating|floatformat:1 }}★</strong>
+                        <span>avg rating</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="insight-aspects">
+                {% for aspect in review_insight.aspects %}
+                <div class="aspect-row">
+                    <span class="aspect-name">{{ aspect.name }}</span>
+                    <div class="aspect-bar" title="{{ aspect.score }} / 5 — {{ aspect.insight }}">
+                        <div class="aspect-fill" style="width: {{ aspect.pct }}%"></div>
+                    </div>
+                    <span class="aspect-score">{{ aspect.score }}★</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
         <div id="reviews-list" class="row g-3">
             {% for review in reviews %}
             <div class="col-12">
