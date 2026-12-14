@@ -248,8 +248,16 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT     = os.path.join(BASE_DIR, 'assets')
 
 # WhiteNoise warns on startup if STATIC_ROOT does not exist yet (it is
-# gitignored, so a fresh clone never has it). Create it at import time.
-os.makedirs(STATIC_ROOT, exist_ok=True)
+# gitignored, so a fresh clone never has it). Create it at import time —
+# but never let a cosmetic warning become a hard startup failure (read-only
+# filesystems, `assets` existing as a file, …).
+try:
+    os.makedirs(STATIC_ROOT, exist_ok=True)
+except OSError as exc:
+    import logging
+    logging.getLogger(__name__).warning(
+        "Could not create STATIC_ROOT %s: %s", STATIC_ROOT, exc,
+    )
 
 # Media & Storage settings for Django 4.2+ (Media on Cloudinary, Static on WhiteNoise)
 MEDIA_URL  = '/media/'
@@ -261,10 +269,11 @@ STORAGES = {
     },
     "staticfiles": {
         # Manifest storage requires `collectstatic` to have run. Use the plain
-        # storage in DEBUG/tests so templates render without a manifest.
+        # storage in DEBUG/tests so templates render without a manifest —
+        # this is what lets CI run with DEBUG=false like production.
         "BACKEND": (
             "whitenoise.storage.CompressedManifestStaticFilesStorage"
-            if not DEBUG
+            if not DEBUG and not TESTING
             else "django.contrib.staticfiles.storage.StaticFilesStorage"
         ),
     },

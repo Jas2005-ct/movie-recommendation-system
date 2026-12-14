@@ -6,15 +6,27 @@ on:
   pull_request:
     branches: [development, master]
 
+# A push to an open PR's branch supersedes the run for that same PR.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     env:
       # Tests run on SQLite (no DATABASE_URL) and never hit the network:
       # TMDB/Watchmode/OpenRouter calls are mocked or overridden per class.
       SECRET_KEY: ci-test-secret-key
-      DEBUG: "true"
+      # Match production: DEBUG=false exercises the manifest static storage
+      # path and the SECRET_KEY requirement; tests still pass because the
+      # manifest backend is bypassed under TESTING.
+      DEBUG: "false"
       TMDB_API_KEY: ""
       DATABASE_URL: ""
       REDIS_URL: ""
@@ -28,6 +40,7 @@ jobs:
           enable-cache: true
 
       - name: Set up Python
+        # .python-version pins the same 3.12 line used by runtime.txt.
         run: uv python install 3.12
 
       - name: Install dependencies
