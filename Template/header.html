@@ -104,8 +104,14 @@
     </main>
     <footer class="mt-auto py-3">
         <p>&copy; 2024 <span style="color: var(--clr-accent); font-weight: 600;">CineMatch</span>. All Rights
-            Reserved. Movie data provided by <a href="https://www.watchmode.com/" target="_blank"
-                rel="noopener noreferrer">Watchmode</a>.</p>
+            Reserved.
+            {% if movie_data_provider == 'watchmode' %}
+            Movie data provided by <a href="https://www.watchmode.com/" target="_blank"
+                rel="noopener noreferrer">Watchmode</a>.
+            {% else %}
+            This product uses the TMDB API but is not endorsed or certified by TMDB.
+            {% endif %}
+        </p>
     </footer>
 
     <!-- Bootstrap JS Bundle with Popper -->
