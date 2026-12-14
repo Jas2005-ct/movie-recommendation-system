@@ -56,9 +56,13 @@ def parse_watchmode_date(value):
         return f'{year:04d}-01-01'
     for fmt in DATE_FORMATS:
         try:
-            return datetime.strptime(text, fmt).date().isoformat()
+            parsed = datetime.strptime(text, fmt).date()
         except ValueError:
             continue
+        # Guard full dates too: strptime happily accepts "1500-01-01".
+        if not 1900 <= parsed.year <= 2100:
+            return None
+        return parsed.isoformat()
     return None
 
 
@@ -95,9 +99,11 @@ def movie_defaults_from_watchmode(item, details, fallback_language=None):
     media_type = details.get('type') or item.get('type') or 'movie'
     content_type = CONTENT_TYPE_MAP.get(media_type, 'movie')
 
-    language = details.get('original_language') or fallback_language or 'other'
+    language = details.get('original_language') or ''
     if language not in LANGUAGE_CODES:
-        language = 'other'
+        # Missing OR non-ISO (e.g. "Tamil"): use the requested language so the
+        # title still lands in the right HomeView category.
+        language = fallback_language or 'other'
 
     release_date = parse_watchmode_date(details.get('release_date'))
     if not release_date and details.get('year'):
@@ -192,25 +198,31 @@ class Command(BaseCommand):
             quota = watchmode.status()
         except watchmode.WatchmodeError as exc:
             raise CommandError(str(exc))
-        used = int(quota.get('quotaUsed') or 0)
-        total = int(quota.get('quota') or 0)
-        remaining = max(total - used, 0)
-        self.stdout.write(
-            f'  Quota: {used}/{total} credits used this month '
-            f'({remaining} remaining)'
-        )
-        if total and remaining <= 0:
-            raise CommandError(
-                'Watchmode monthly quota is exhausted '
-                f'({used}/{total} used). No requests were made.'
+        try:
+            used = int(quota.get('quotaUsed') or 0)
+            total = int(quota.get('quota') or 0)
+        except (AttributeError, TypeError, ValueError):
+            # Unexpected status payload — proceed, but do not crash on it.
+            used = total = 0
+            self.stdout.write('  Quota: unavailable (unexpected status payload)')
+        else:
+            remaining = max(total - used, 0)
+            self.stdout.write(
+                f'  Quota: {used}/{total} credits used this month '
+                f'({remaining} remaining)'
             )
-        # Minimum cost: 1 genres + 1 per list page + 2 per title (details+cast).
-        estimated = 1 + pages + (limit or pages * page_size) * 2
-        if total and estimated > remaining:
-            self.stdout.write(self.style.WARNING(
-                f'  Warning: this run may cost ~{estimated} credits but only '
-                f'{remaining} remain; consider --pages/--limit.'
-            ))
+            if total and remaining <= 0:
+                raise CommandError(
+                    'Watchmode monthly quota is exhausted '
+                    f'({used}/{total} used). No requests were made.'
+                )
+            # Minimum cost: 1 genres + 1 per list page + 2 per title (details+cast).
+            estimated = 1 + pages + (limit or pages * page_size) * 2
+            if estimated > remaining:
+                self.stdout.write(self.style.WARNING(
+                    f'  Warning: this run may cost ~{estimated} credits but only '
+                    f'{remaining} remain; consider --pages/--limit.'
+                ))
 
         try:
             self._sync_genres()
@@ -320,6 +332,14 @@ class Command(BaseCommand):
             for field in ('poster_path', 'backdrop_path', 'overview', 'trailer_url'):
                 if not defaults.get(field) and getattr(existing, field):
                     defaults[field] = getattr(existing, field)
+            if not defaults.get('vote_average') and existing.vote_average:
+                defaults['vote_average'] = existing.vote_average
+            if not defaults.get('popularity') and existing.popularity:
+                defaults['popularity'] = existing.popularity
+            if not defaults.get('release_date') and existing.release_date:
+                defaults['release_date'] = existing.release_date
+            if defaults['language'] == 'other' and existing.language in LANGUAGE_CODES:
+                defaults['language'] = existing.language
 
         # No network calls inside this transaction — only ORM work.
         with transaction.atomic():
@@ -345,7 +365,9 @@ class Command(BaseCommand):
             genres = list(Genre.objects.filter(name__in=details['genre_names']))
         if genres:
             # set() replaces stale links from earlier syncs instead of
-            # only ever adding.
+            # only ever adding. Deliberately NOT called when the response
+            # carries no genre info at all: an empty list here means
+            # "unknown", not "no genres", and must not wipe TMDB links.
             movie.genres.set(genres)
 
     # ------------------------------------------------------------------

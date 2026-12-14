@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 # Watchmode's free tier allows ~120 requests/minute. The spacing is enforced
 # here, at the request level, so every call path (details, cast, person, list)
 # stays under the limit no matter how many requests a single title costs.
+# NOTE: the timestamp below is a plain module global — fine for the
+# single-threaded management commands that use this client, but callers must
+# not share it across threads without a lock.
 MIN_REQUEST_INTERVAL = 0.5  # seconds
 _last_request_at = 0.0
 

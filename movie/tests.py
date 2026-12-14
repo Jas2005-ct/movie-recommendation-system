@@ -239,6 +239,7 @@ class WatchmodeSyncTests(TestCase):
         self.assertIsNone(parse_watchmode_date('February 2'))
         self.assertIsNone(parse_watchmode_date('not a date'))
         self.assertIsNone(parse_watchmode_date('0000'))
+        self.assertIsNone(parse_watchmode_date('1500-01-01'))
 
     def test_language_resolution_defaults_to_tamil(self):
         self.assertEqual(resolve_language_codes({}), 'ta')
@@ -401,6 +402,23 @@ class WatchmodeSyncTests(TestCase):
             {'id': 1, 'type': 'movie'}, {'title': 'X', 'type': 'movie'}
         )
         self.assertEqual(defaults['language'], 'other')
+
+    def test_non_iso_language_value_uses_fallback(self):
+        # Watchmode sometimes returns names ("Tamil") instead of codes.
+        defaults = movie_defaults_from_watchmode(
+            {'id': 1, 'type': 'movie'},
+            {'title': 'X', 'type': 'movie', 'original_language': 'Tamil'},
+            fallback_language='ta',
+        )
+        self.assertEqual(defaults['language'], 'ta')
+
+    def test_malformed_quota_payload_does_not_crash(self):
+        with patch.object(watchmode, 'status', return_value='oops'), \
+             patch.object(watchmode, 'genres', return_value=[]), \
+             patch.object(watchmode, 'list_titles', return_value={
+                 'titles': [], 'total_pages': 1,
+             }):
+            call_command('sync_watchmode', pages=1)
 
     def test_unsafe_poster_and_trailer_urls_are_rejected(self):
         defaults = movie_defaults_from_watchmode(
