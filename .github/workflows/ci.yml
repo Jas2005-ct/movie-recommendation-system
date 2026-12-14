@@ -6,7 +6,9 @@ on:
   pull_request:
     branches: [development, master]
 
-# A push to an open PR's branch supersedes the run for that same PR.
+# Cancel superseded runs for the same ref (rapid successive pushes).
+# Note push runs (refs/heads/...) and PR runs (refs/pull/N/merge) get
+# separate groups — they are distinct events, not duplicates.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
