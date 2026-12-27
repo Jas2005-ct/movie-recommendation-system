@@ -3,10 +3,20 @@
    ========================================================= */
 
 /* ── Layout ──────────────────────────────────────────────── */
-main {
+.details-page {
+    max-width: 1460px;
+    margin: 0 auto;
+}
+
+/* show_details.html (TV details) still wraps its content in <main> and links
+   this stylesheet; it keeps the original constrained column. The redesigned
+   details page uses .details-page above, so the old global `main` rule must
+   not come back — it would clamp the new full-width hero too. */
+main.tv-show-details {
     padding: var(--sp-xl);
     max-width: 1080px;
-    margin: var(--sp-xl) auto;
+    margin-left: auto;
+    margin-right: auto;
 }
 
 /* ── Movie details card ──────────────────────────────────── */
@@ -46,6 +56,258 @@ main {
     .details-wrapper {
         flex-direction: row;
         align-items: flex-start;
+    }
+}
+
+/* ── Compact Cinematic Hero + 2-Column Lower Grid ────────── */
+.movie-hero-banner {
+    position: relative;
+    overflow: hidden;
+    background: var(--clr-bg-card);
+    border: 1px solid var(--clr-border-dim);
+    border-radius: var(--r-xl);
+    box-shadow: var(--shadow-card);
+    padding: var(--sp-lg) var(--sp-xl);
+    margin-bottom: var(--sp-lg);
+    animation: fadeInUp 0.4s var(--ease-smooth) both;
+}
+
+.hero-backdrop {
+    position: absolute;
+    inset: -24px;
+    background-size: cover;
+    background-position: center;
+    filter: blur(32px) saturate(1.25);
+    opacity: 0.22;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.movie-hero-banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, rgba(8, 12, 20, 0.92) 0%, rgba(13, 21, 37, 0.8) 55%, rgba(8, 12, 20, 0.92) 100%);
+    pointer-events: none;
+    z-index: 0;
+}
+
+.hero-content {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 185px minmax(0, 1fr);
+    gap: var(--sp-xl);
+    align-items: center;
+}
+
+.movie-hero-banner .movie-poster img {
+    width: 185px;
+    height: 270px;
+    margin: 0;
+    border-radius: var(--r-md);
+}
+
+.hero-info {
+    min-width: 0;
+}
+
+.hero-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--sp-md);
+}
+
+.hero-info h1 {
+    font-family: var(--font-display);
+    font-size: clamp(1.8rem, 2.8vw, 2.5rem);
+    font-weight: 800;
+    color: var(--clr-text);
+    line-height: 1.12;
+    margin: 0;
+    letter-spacing: -0.02em;
+}
+
+.movie-tagline {
+    font-size: 1rem;
+    font-style: italic;
+    color: var(--clr-accent);
+    margin: 6px 0 0;
+}
+
+.movie-quick-stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: var(--sp-sm) 0 var(--sp-md);
+}
+
+.rating-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(232, 184, 75, 0.16);
+    border: 1px solid var(--clr-accent-dim);
+    color: var(--clr-accent);
+    font-weight: 700;
+    font-size: 0.92rem;
+    flex-shrink: 0;
+}
+
+.release-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--clr-border-dim);
+    color: var(--clr-text-muted);
+    font-size: 0.8rem;
+}
+
+.hero-overview {
+    color: var(--clr-text-muted);
+    line-height: 1.65;
+    font-size: 0.98rem;
+    max-width: 78ch;
+    margin: 0 0 var(--sp-md);
+}
+
+.hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-sm);
+}
+
+.trailer-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 22px;
+    background: linear-gradient(135deg, var(--clr-accent) 0%, var(--clr-accent-dim) 100%);
+    color: #0d1525;
+    border-radius: var(--r-md);
+    font-weight: 700;
+    font-size: 0.9rem;
+    letter-spacing: 0.02em;
+    text-decoration: none;
+    box-shadow: 0 4px 16px rgba(232, 184, 75, 0.3);
+    transition: filter var(--dur-fast) var(--ease-smooth),
+        transform var(--dur-fast) var(--ease-smooth),
+        box-shadow var(--dur-fast) var(--ease-smooth);
+}
+
+.trailer-btn:hover {
+    filter: brightness(1.1);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(232, 184, 75, 0.45);
+    color: #0d1525;
+}
+
+/* ── Lower 2-Column Split: Sidebar (38%) | Reviews (62%) ─── */
+.details-lower-grid {
+    display: grid;
+    grid-template-columns: minmax(280px, 38%) minmax(0, 1fr);
+    gap: var(--sp-lg);
+    align-items: start;
+}
+
+.details-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-lg);
+}
+
+.cast-crew-card {
+    background: var(--clr-bg-card);
+    border: 1px solid var(--clr-border-dim);
+    border-radius: var(--r-xl);
+    backdrop-filter: blur(16px);
+    box-shadow: var(--shadow-card);
+    padding: var(--sp-lg);
+}
+
+.cast-crew-card h2 {
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--clr-accent);
+    margin: 0 0 var(--sp-md);
+    padding-bottom: var(--sp-sm);
+    border-bottom: 1px solid var(--clr-border-dim);
+}
+
+.movie-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+}
+
+.movie-meta-grid p {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.4;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.movie-meta-grid p strong {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--clr-text-dim);
+}
+
+.movie-meta-grid p span {
+    color: var(--clr-text);
+    font-weight: 500;
+}
+
+.details-sidebar .review-insight-card {
+    margin-bottom: 0;
+    border-radius: var(--r-xl);
+    padding: var(--sp-lg);
+}
+
+@media (max-width: 991.98px) {
+    .details-lower-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .movie-hero-banner {
+        padding: var(--sp-lg);
+    }
+
+    .hero-content {
+        grid-template-columns: 1fr;
+        text-align: center;
+    }
+
+    .movie-hero-banner .movie-poster img {
+        margin: 0 auto;
+    }
+
+    .hero-title-row {
+        justify-content: center;
+    }
+
+    .movie-quick-stats,
+    .hero-actions {
+        justify-content: center;
+    }
+
+    .hero-overview {
+        margin-left: auto;
+        margin-right: auto;
     }
 }
 
@@ -149,20 +411,24 @@ main {
 /* ── Review section ──────────────────────────────────────── */
 .review-section {
     margin-top: var(--sp-xl);
-    padding: var(--sp-xl);
+    padding: var(--sp-lg);
     background: var(--clr-bg-card);
     border: 1px solid var(--clr-border-dim);
     border-radius: var(--r-xl);
     backdrop-filter: blur(16px);
 }
 
+.review-section.reviews-column {
+    margin-top: 0;
+}
+
 .reviews-header {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
-    margin-bottom: var(--sp-xl);
+    align-items: center;
+    margin-bottom: var(--sp-md);
     border-bottom: 1px solid var(--clr-border-dim);
-    padding-bottom: var(--sp-md);
+    padding-bottom: var(--sp-sm);
 }
 
 .review-section h2 {
@@ -182,8 +448,30 @@ main {
 /* ── Review Cards ────────────────────────────────────────── */
 #reviews-list {
     display: grid;
-    gap: var(--sp-lg);
-    margin-bottom: var(--sp-xl);
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: var(--sp-md);
+    /* Height limit: reviews scroll inside this panel when they
+       overflow; the page itself keeps scrolling around it. */
+    max-height: clamp(280px, calc(100vh - 420px), 520px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 4px 10px 4px 2px;
+    scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: var(--clr-accent-dim) transparent;
+}
+
+#reviews-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+#reviews-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+#reviews-list::-webkit-scrollbar-thumb {
+    background: var(--clr-accent-dim);
+    border-radius: 3px;
 }
 
 .review-card {
@@ -306,24 +594,53 @@ main {
 /* ── Review form ─────────────────────────────────────────── */
 .review-form {
     margin-top: var(--sp-md);
-    text-align: center;
+    text-align: left;
+}
+
+.review-form-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--sp-sm);
+    margin-bottom: var(--sp-sm);
+}
+
+.review-form-header h3 {
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--clr-accent);
+    margin: 0;
+}
+
+.review-form-header .star-rating {
+    margin-bottom: 0;
+}
+
+.review-form-header .star-rating label {
+    font-size: 1.65rem;
 }
 
 .review-form textarea {
     width: 100%;
-    max-width: 720px;
-    height: 100px;
-    margin: var(--sp-md) auto;
-    padding: var(--sp-lg);
+    height: 88px;
+    margin: var(--sp-xs) 0 var(--sp-sm);
+    padding: var(--sp-md);
     border-radius: var(--r-md);
     border: 1px solid var(--clr-border-dim);
-    resize: none;
-    font-size: 1rem;
+    resize: vertical;
+    font-size: 0.95rem;
     font-family: var(--font-body);
     background: rgba(255, 255, 255, 0.04);
     color: var(--clr-text);
     outline: none;
     transition: all var(--dur-fast) var(--ease-smooth);
+}
+
+.review-form-actions {
+    display: flex;
+    justify-content: flex-end;
 }
 
 .review-form textarea:focus {

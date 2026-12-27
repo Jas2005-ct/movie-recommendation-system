@@ -64,13 +64,16 @@ TV_SHOWS_ENABLED = _flag('TV_SHOWS_ENABLED', default='False')
 # results are cached per movie in ReviewAnalysis and only recomputed when a
 # new review arrives. Optional: unset key ⇒ lexicon fallback.
 #
-# Default slug is verified against GET /api/v1/models; free models churn, so
-# if OpenRouter starts returning 404 for this one, either pick another
-# ``:free`` slug here or pay for the non-free variant. The feature degrades
-# to the offline lexicon path either way rather than erroring.
+# Default slug was re-verified on 2026-12-27 with a real POST to
+# /api/v1/chat/completions (GET /models/<id> is useless — it 404s for every
+# slug). The previous defaults 'google/gemma-4-31b-it:free' and
+# 'nvidia/nemotron-3-ultra-550b-a55b:free' stopped having a provider and
+# returned 404. Free models churn: if this one 404s too, pick another
+# ``:free`` slug from GET /api/v1/models and confirm with a POST. The
+# feature degrades to the offline lexicon path either way.
 OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '')
 OPENROUTER_MODEL = os.environ.get(
-    'OPENROUTER_MODEL', 'google/gemma-4-31b-it:free'
+    'OPENROUTER_MODEL', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'
 )
 # Fail fast rather than holding the detail page open while a free-tier model
 # is rate-limited or slow.
