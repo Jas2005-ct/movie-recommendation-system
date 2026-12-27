@@ -6,6 +6,7 @@ Context variables are serialized to dicts matching the existing template format.
 import logging
 
 from movie.models import MovieCrew
+from django.conf import settings
 from django.views.generic import TemplateView
 from django.db import models, connection
 from django.core.exceptions import ValidationError
@@ -101,9 +102,14 @@ def _keyword_queryset(query: str):
             # The user entered characters the TS query parser rejects.
             use_fts = False
 
+    # TV titles stay out of search while the feature is hidden.
+    movies = Movie.objects
+    if not settings.TV_SHOWS_ENABLED:
+        movies = movies.filter(content_type='movie')
+
     if use_fts:
         return (
-            Movie.objects.annotate(rank=SearchRank(vector, search_query))
+            movies.annotate(rank=SearchRank(vector, search_query))
             .filter(rank__gte=0.1, adult=False, tmdb_id__isnull=False)
             .exclude(poster_path='')
             .order_by('-rank', '-popularity')
@@ -112,7 +118,7 @@ def _keyword_queryset(query: str):
     # Fallback for SQLite (where FTS helpers are unsupported) and for
     # malformed search queries that PostgreSQL cannot parse.
     return (
-        Movie.objects.filter(
+        movies.filter(
             models.Q(title__icontains=query) |
             models.Q(overview__icontains=query),
             adult=False,
@@ -194,6 +200,10 @@ class MovieDetailHTMLView(TemplateView):
         movie   = get_object_or_404(
             Movie.objects.prefetch_related('genres'), tmdb_id=tmdb_id
         )
+        # TV rows are hidden while TV_SHOWS_ENABLED is off — /movie/<tv-id>/
+        # must not become a back door into the hidden surface.
+        if movie.content_type == 'tv' and not settings.TV_SHOWS_ENABLED:
+            raise Http404
 
         # Load the whole crew in a single query and group it by role. The
         # Movie model helper properties issue one query per role, so avoid
@@ -293,6 +303,9 @@ class ReviewCreateView(View):
                 )
 
             movie = get_object_or_404(Movie, tmdb_id=tmdb_id)
+            # Hidden TV rows must not accept writes either.
+            if movie.content_type == 'tv' and not settings.TV_SHOWS_ENABLED:
+                raise Http404
 
             # Sentiment Analysis
             sentiment = 0.0
@@ -334,12 +347,12 @@ class GenreHTMLView(TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        genres  = (
-            Genre.objects
-            .filter(movies__isnull=False)
-            .distinct()
-            .order_by('name')
-        )
+        genres = Genre.objects.filter(movies__isnull=False)
+        if not settings.TV_SHOWS_ENABLED:
+            # Hide genres whose only titles are TV shows — they would open
+            # an empty detail page (which already filters to movies).
+            genres = genres.filter(movies__content_type='movie')
+        genres = genres.distinct().order_by('name')
         context['cat'] = [
             {
                 'genre_id': g.id, 
@@ -393,6 +406,9 @@ class TVShowHTMLView(TemplateView):
     template_name = 'Tvshow.html'
 
     def get_context_data(self, **kwargs):
+        # Whole TV surface is gated behind TV_SHOWS_ENABLED (hidden "for now").
+        if not settings.TV_SHOWS_ENABLED:
+            raise Http404
         context = super().get_context_data(**kwargs)
         sort_by = self.request.GET.get('sort', 'popularity')
         
@@ -418,10 +434,15 @@ class TVShowDetailView(TemplateView):
     template_name = 'show_details.html'
 
     def get_context_data(self, **kwargs):
+        if not settings.TV_SHOWS_ENABLED:
+            raise Http404
         context = super().get_context_data(**kwargs)
         tmdb_id = self.kwargs.get('tmdb_id')
+        # This is a TV detail route: movie ids belong on /movie/<id>/ and
+        # must not render through show_details.html.
         movie = get_object_or_404(
-            Movie.objects.prefetch_related('genres'), tmdb_id=tmdb_id
+            Movie.objects.filter(content_type='tv').prefetch_related('genres'),
+            tmdb_id=tmdb_id,
         )
         # Group the crew in a single query instead of calling the Movie helper
         # properties, each of which issues its own query per role.
@@ -469,8 +490,14 @@ class CategoryHTMLView(TemplateView):
             {'category_id': 'bollywood',    'title': 'Bollywood',     'desc': 'Popular Hindi movies', 'poster':'images/category/bollywood.webp'},
             {'category_id': 'south_indian', 'title': 'South Indian',  'desc': 'Tamil, Telugu, Malayalam & Kannada', 'poster':'images/category/south_indian.webp'},
             {'category_id': 'top_rated',    'title': 'Top Rated',     'desc': 'Highest rated movies in DB', 'poster':'images/category/top_rated.webp'},
-            {'category_id': 'tv_shows',     'title': 'TV Shows',      'desc': 'Popular Indian web series & shows', 'poster':'images/category/tv_shows.webp'},
         ]
+        # TV category card only while the feature is enabled (hidden "for now").
+        if settings.TV_SHOWS_ENABLED:
+            context['ca'].append(
+                {'category_id': 'tv_shows', 'title': 'TV Shows',
+                 'desc': 'Popular Indian web series & shows',
+                 'poster': 'images/category/tv_shows.webp'},
+            )
         return context
 
 
@@ -485,9 +512,17 @@ class MovieListView(TemplateView):
         context = super().get_context_data(**kwargs)
         category = self.kwargs.get('category', 'all')
         sort_by  = self.request.GET.get('sort', 'popularity')
-        
-        qs = Movie.objects.filter(content_type='movie', tmdb_id__isnull=False,adult=False)
-        
+
+        # The TV category is part of the hidden TV surface: 404 while off,
+        # a real TV listing once re-enabled (it used to fall through and
+        # render every movie under "All Movies").
+        if category == 'tv_shows' and not settings.TV_SHOWS_ENABLED:
+            raise Http404
+
+        qs = Movie.objects.filter(tmdb_id__isnull=False, adult=False)
+        if category != 'tv_shows':
+            qs = qs.filter(content_type='movie')
+
         title = "All Movies"
         if category == 'bollywood':
             qs = qs.filter(language__in=BOLLYWOOD_LANGUAGES)
@@ -499,6 +534,9 @@ class MovieListView(TemplateView):
             # Skip popularity default if specifically asking for top rated
             qs = qs.order_by('-vote_average', '-popularity')
             title = "Top Rated Movies"
+        elif category == 'tv_shows':
+            qs = qs.filter(content_type='tv')
+            title = "TV Shows"
 
         # Apply sorting if not already handled by top_rated logic
         if category != 'top_rated':
@@ -566,11 +604,10 @@ class SearchResultsAjaxView(View):
 
         # Simple but fast search for autocomplete
         # (FTS might be overkill here, icontains is fine for small top-N suggestion)
-        results = (
-            Movie.objects
-            .filter(title__icontains=query)
-            .order_by('-popularity')[:8]
-        )
+        results = Movie.objects.filter(title__icontains=query)
+        if not settings.TV_SHOWS_ENABLED:
+            results = results.filter(content_type='movie')
+        results = results.order_by('-popularity')[:8]
         
         data = [
             {
@@ -610,6 +647,9 @@ class WatchHistoryCreateView(View):
 
             data = json.loads(request.body)
             movie = get_object_or_404(Movie, tmdb_id=data.get('tmdb_id'))
+            # Hidden TV rows must not accept writes either.
+            if movie.content_type == 'tv' and not settings.TV_SHOWS_ENABLED:
+                raise Http404
             WatchHistory.objects.get_or_create(
                 user=request.user,
                 movie=movie,

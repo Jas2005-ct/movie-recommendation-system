@@ -55,6 +55,11 @@ SEMANTIC_SEARCH_ENABLED = _flag('SEMANTIC_SEARCH_ENABLED')
 # lexicon/TextBlob path instead, so no network call is ever made.
 REVIEW_AI_ENABLED = _flag('REVIEW_AI_ENABLED')
 
+# TV shows surface area (nav item, category card, /tv-shows/ pages, TV rows in
+# search and the review/watch-history APIs). Default OFF — the feature is
+# hidden "for now"; set TV_SHOWS_ENABLED=true to turn everything back on.
+TV_SHOWS_ENABLED = _flag('TV_SHOWS_ENABLED', default='False')
+
 # OpenRouter (OpenAI-compatible). The free tier is enough for this feature —
 # results are cached per movie in ReviewAnalysis and only recomputed when a
 # new review arrives. Optional: unset key ⇒ lexicon fallback.
