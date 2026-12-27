@@ -129,6 +129,8 @@ class CategoryLanguageTests(TestCase):
     def test_south_indian_category_includes_telugu(self):
         self._movie(4001, 'Tamil Hit', 'ta')
         self._movie(4002, 'Telugu Hit', 'te')
+        self._movie(4006, 'Malayalam Hit', 'ml')
+        self._movie(4007, 'Kannada Hit', 'kn')
         self._movie(4003, 'Hindi Hit', 'hi')
 
         response = self.client.get(
@@ -138,6 +140,8 @@ class CategoryLanguageTests(TestCase):
         titles = [m['name'] for m in response.context['movies']]
         self.assertIn('Tamil Hit', titles)
         self.assertIn('Telugu Hit', titles)
+        self.assertIn('Malayalam Hit', titles)
+        self.assertIn('Kannada Hit', titles)
         self.assertNotIn('Hindi Hit', titles)
 
     def test_bollywood_category_stays_hindi_only(self):

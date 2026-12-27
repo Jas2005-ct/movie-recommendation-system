@@ -20,6 +20,7 @@ from django.db import models
 from django.db.models import Prefetch
 
 from .models import Movie, Genre, MovieGenre, Review, WatchHistory, EmotionLog
+from .languages import BOLLYWOOD_LANGUAGES, SOUTH_LANGUAGES
 from .services import search as search_service
 from .services.search import CANDIDATE_LIMIT
 from .services.review_ai import insight_for_view
@@ -56,13 +57,9 @@ def _format_queryset(qs, limit: int = 20) -> list:
     return result
 
 
-# Language groups shared by the home rows and the category pages. The South
-# Indian category page once hard-coded ['ta', 'ml', 'kn'] and silently dropped
-# Telugu while the home row included it — one constant makes that drift
-# impossible. Keep in sync with TMDB discover's `with_original_language`
-# filters in services/tmdb.py.
-BOLLYWOOD_LANGUAGES = ['hi']
-SOUTH_LANGUAGES = ['ta', 'te', 'ml', 'kn']
+# Language groups for the home rows and the category pages come from
+# movie/languages.py — one source of truth shared with TMDB discover and
+# the sync commands (the category page once hard-coded a Telugu-less list).
 
 
 def _get_paginated_movies(request, qs, per_page: int = 24):

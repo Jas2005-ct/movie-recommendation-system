@@ -18,6 +18,9 @@ from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import transaction, models, connection
 from movie.models import Movie, Genre, MovieGenre, Person, MovieCrew
+from movie.languages import (
+    ALL_INDIAN_LANGUAGES, BOLLYWOOD_LANGUAGES, SOUTH_LANGUAGES, as_csv,
+)
 from movie.services.tmdb_client import tmdb_get
 
 
@@ -88,9 +91,9 @@ class Command(BaseCommand):
         self._sync_genres()
 
         # Step 2: movies by language group
-        bollywood_ids     = self._sync_movies_by_language('hi',          pages, 'movie')
-        south_indian_ids  = self._sync_movies_by_language('ta,te,ml,kn', pages, 'movie')
-        tv_ids            = self._sync_movies_by_language('hi,ta,te,ml,kn', tv_pages, 'tv')
+        bollywood_ids     = self._sync_movies_by_language(as_csv(BOLLYWOOD_LANGUAGES),    pages, 'movie')
+        south_indian_ids  = self._sync_movies_by_language(as_csv(SOUTH_LANGUAGES),        pages, 'movie')
+        tv_ids            = self._sync_movies_by_language(as_csv(ALL_INDIAN_LANGUAGES),   tv_pages, 'tv')
 
         all_ids = bollywood_ids | south_indian_ids | tv_ids
 
