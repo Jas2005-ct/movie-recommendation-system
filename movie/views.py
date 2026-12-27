@@ -20,6 +20,7 @@ from django.db import models
 from django.db.models import Prefetch
 
 from .models import Movie, Genre, MovieGenre, Review, WatchHistory, EmotionLog
+from .languages import BOLLYWOOD_LANGUAGES, SOUTH_LANGUAGES
 from .services import search as search_service
 from .services.search import CANDIDATE_LIMIT
 from .services.review_ai import insight_for_view
@@ -54,6 +55,11 @@ def _format_queryset(qs, limit: int = 20) -> list:
         if len(result) >= limit:
             break
     return result
+
+
+# Language groups for the home rows and the category pages come from
+# movie/languages.py — one source of truth shared with TMDB discover and
+# the sync commands (the category page once hard-coded a Telugu-less list).
 
 
 def _get_paginated_movies(request, qs, per_page: int = 24):
@@ -148,12 +154,12 @@ class HomeView(TemplateView):
 
         bollywood_qs = (
             Movie.objects
-            .filter(content_type='movie', language='hi',adult=False)
+            .filter(content_type='movie', language__in=BOLLYWOOD_LANGUAGES, adult=False)
             .order_by('-popularity', '-vote_average')[:20]
         )
         south_qs = (
             Movie.objects
-            .filter(content_type='movie', language__in=['ta', 'te', 'ml', 'kn'],adult=False)
+            .filter(content_type='movie', language__in=SOUTH_LANGUAGES, adult=False)
             .order_by('-popularity', '-vote_average')[:20]
         )
 
@@ -484,10 +490,10 @@ class MovieListView(TemplateView):
         
         title = "All Movies"
         if category == 'bollywood':
-            qs = qs.filter(language='hi')
+            qs = qs.filter(language__in=BOLLYWOOD_LANGUAGES)
             title = "Bollywood Hits"
         elif category == 'south_indian':
-            qs = qs.filter(language__in=['ta','ml', 'kn'])
+            qs = qs.filter(language__in=SOUTH_LANGUAGES)
             title = "South Indian Blockbusters"
         elif category == 'top_rated':
             # Skip popularity default if specifically asking for top rated

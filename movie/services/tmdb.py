@@ -5,6 +5,10 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
+from movie.languages import (
+    ALL_INDIAN_LANGUAGES, BOLLYWOOD_LANGUAGES, SOUTH_LANGUAGES, tmdb_param,
+)
+
 class TMDBService:
     """
     Service layer to interact with The Movie Database (TMDB) API v3.
@@ -95,7 +99,7 @@ class TMDBService:
         url = (
             f"{cls.BASE_URL}/discover/movie{cls._get_api_key_param()}"
             f"&with_genres={genre_id}"
-            f"&with_original_language=hi|ta|te|ml|kn"
+            f"&with_original_language={tmdb_param(ALL_INDIAN_LANGUAGES)}"
             f"&region=IN&sort_by=popularity.desc&page={page}"
         )
         cache_key = f"tmdb_indian_genre_movies_{genre_id}_page_{page}"
@@ -112,7 +116,7 @@ class TMDBService:
         """
         url = (
             f"{cls.BASE_URL}/discover/movie{cls._get_api_key_param()}"
-            f"&with_original_language=hi"
+            f"&with_original_language={tmdb_param(BOLLYWOOD_LANGUAGES)}"
             f"&region=IN&sort_by=popularity.desc&page={page}"
         )
         cache_key = f"tmdb_indian_movies_page_{page}"
@@ -126,7 +130,7 @@ class TMDBService:
         """
         url = (
             f"{cls.BASE_URL}/discover/movie{cls._get_api_key_param()}"
-            f"&with_original_language=ta|te|ml|kn"
+            f"&with_original_language={tmdb_param(SOUTH_LANGUAGES)}"
             f"&region=IN&sort_by=popularity.desc&page={page}"
         )
         cache_key = f"tmdb_south_indian_movies_page_{page}"
@@ -139,7 +143,7 @@ class TMDBService:
         """
         url = (
             f"{cls.BASE_URL}/discover/tv{cls._get_api_key_param()}"
-            f"&with_original_language=hi|ta|te|ml|kn"
+            f"&with_original_language={tmdb_param(ALL_INDIAN_LANGUAGES)}"
             f"&watch_region=IN&sort_by=popularity.desc&page={page}"
         )
         cache_key = f"tmdb_indian_tv_page_{page}"
