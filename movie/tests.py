@@ -170,11 +170,119 @@ class CategoryLanguageTests(TestCase):
         self.assertIn('Telugu Everywhere', category_titles)
 
 
+class TvShowsHiddenTests(TestCase):
+    """The whole TV surface is hidden while TV_SHOWS_ENABLED is off (default)."""
+
+    def setUp(self):
+        self.show = Movie.objects.create(
+            tmdb_id=5001, title='Secret Serial', content_type='tv',
+            poster_path='/tv.jpg', language='hi', overview='A hidden show.',
+        )
+        self.movie = Movie.objects.create(
+            tmdb_id=5002, title='Secret Agent Movie', content_type='movie',
+            poster_path='/poster.jpg', language='hi', overview='A movie.',
+        )
+
+    def test_tv_endpoints_404(self):
+        self.assertEqual(self.client.get(reverse('show')).status_code, 404)
+        self.assertEqual(
+            self.client.get(
+                reverse('show_details', args=[self.show.tmdb_id])
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse('movie_list_category', args=['tv_shows'])
+            ).status_code,
+            404,
+        )
+
+    def test_movie_detail_404_for_tv_rows(self):
+        # /movie/<tv-id>/ must not be a back door into the hidden surface.
+        tv_url = reverse('movie_detail', args=[self.show.tmdb_id])
+        self.assertEqual(self.client.get(tv_url).status_code, 404)
+        movie_url = reverse('movie_detail', args=[self.movie.tmdb_id])
+        self.assertEqual(self.client.get(movie_url).status_code, 200)
+
+    def test_category_page_has_no_tv_card(self):
+        response = self.client.get(reverse('sort'))
+        ids = [c['category_id'] for c in response.context['ca']]
+        self.assertNotIn('tv_shows', ids)
+
+    def test_header_has_no_tv_nav_link(self):
+        # Every page extends header.html, so any page proves the gate.
+        response = self.client.get(reverse('index'))
+        self.assertNotContains(response, reverse('show'))
+
+    def test_search_excludes_tv_titles(self):
+        response = self.client.get(reverse('search_results'), {'query': 'Secret'})
+        self.assertContains(response, 'Secret Agent Movie')
+        self.assertNotContains(response, 'Secret Serial')
+
+    def test_autocomplete_excludes_tv_titles(self):
+        response = self.client.get(
+            reverse('search_suggestions'), {'query': 'Secret'}
+        )
+        titles = [r['title'] for r in response.json()['results']]
+        self.assertIn('Secret Agent Movie', titles)
+        self.assertNotIn('Secret Serial', titles)
+
+
+@override_settings(TV_SHOWS_ENABLED=True)
+class TvShowsEnabledTests(TestCase):
+    """Re-enabling TV_SHOWS_ENABLED restores the entire surface."""
+
+    def setUp(self):
+        self.show = Movie.objects.create(
+            tmdb_id=5101, title='Visible Serial', content_type='tv',
+            poster_path='/tv.jpg', language='hi', overview='A show.',
+        )
+        self.movie = Movie.objects.create(
+            tmdb_id=5102, title='Visible Movie', content_type='movie',
+            poster_path='/poster.jpg', language='hi', overview='A movie.',
+        )
+
+    def test_tv_listing_and_detail_render(self):
+        response = self.client.get(reverse('show'))
+        self.assertEqual(response.status_code, 200)
+        titles = [m['name'] for m in response.context['sh']]
+        self.assertIn('Visible Serial', titles)
+
+        detail = self.client.get(
+            reverse('show_details', args=[self.show.tmdb_id])
+        )
+        self.assertEqual(detail.status_code, 200)
+
+    def test_tv_category_lists_only_tv_titles(self):
+        response = self.client.get(
+            reverse('movie_list_category', args=['tv_shows'])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['title'], 'TV Shows')
+        titles = [m['name'] for m in response.context['movies']]
+        self.assertIn('Visible Serial', titles)
+        self.assertNotIn('Visible Movie', titles)
+
+    def test_nav_link_and_category_card_return(self):
+        home = self.client.get(reverse('index'))
+        self.assertContains(home, reverse('show'))
+
+        category = self.client.get(reverse('sort'))
+        ids = [c['category_id'] for c in category.context['ca']]
+        self.assertIn('tv_shows', ids)
+
+    def test_search_includes_tv_titles_again(self):
+        response = self.client.get(reverse('search_results'), {'query': 'Visible'})
+        self.assertContains(response, 'Visible Serial')
+
+
 class DetailViewTests(TestCase):
     def test_year_is_none_when_release_date_missing(self):
         movie = Movie.objects.create(tmdb_id=3001, title='Undated')
         self.assertIsNone(movie.year)
 
+    @override_settings(TV_SHOWS_ENABLED=True)
     def test_tv_detail_uses_tmdb_genre_id(self):
         genre = Genre.objects.create(tmdb_id=987, name='Drama')
         show = Movie.objects.create(

@@ -33,6 +33,11 @@ TMDB_API_KEY = os.environ.get('TMDB_API_KEY', '')
 # Catalog provider: 'tmdb' (default) or 'watchmode'. Views never call either.
 MOVIE_DATA_PROVIDER = os.environ.get('MOVIE_DATA_PROVIDER', 'tmdb').strip().lower()
 
+# TV shows surface area (nav item, category card, /tv-shows/ pages, TV rows in
+# search). Default OFF — the feature is hidden "for now"; set
+# TV_SHOWS_ENABLED=true to turn everything back on.
+TV_SHOWS_ENABLED = os.environ.get('TV_SHOWS_ENABLED', 'false').strip().lower() in ('true', '1', 'yes')
+
 # Watchmode (free Developer plan: non-commercial use with attribution).
 WATCHMODE_API_KEY = os.environ.get('WATCHMODE_API_KEY', '')
 

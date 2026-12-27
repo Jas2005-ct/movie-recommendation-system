@@ -153,6 +153,10 @@ def semantic_ids(query: str, limit: int = CANDIDATE_LIMIT) -> list[int]:
         .exclude(poster_path="")
         .values_list("tmdb_id", "embedding")
     )
+    # TV rows stay out of semantic results while the feature is hidden
+    # (mirrors the keyword retriever's content_type filter in views.py).
+    if not getattr(settings, "TV_SHOWS_ENABLED", False):
+        stored = stored.filter(content_type="movie")
 
     scored: list[tuple[int, float]] = []
     for tmdb_id, payload in stored.iterator():
