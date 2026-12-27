@@ -111,6 +111,61 @@ class SearchTests(TestCase):
         self.assertContains(response, 'The Great Adventure')
 
 
+class CategoryLanguageTests(TestCase):
+    """Home rows and category pages must agree on their language groups.
+
+    Regression: the South Indian category page hard-coded ['ta','ml','kn']
+    and silently dropped Telugu while the home row included it — the
+    category's own description even promised "Tamil, Telugu, Malayalam &
+    Kannada".
+    """
+
+    def _movie(self, tmdb_id, title, language):
+        return Movie.objects.create(
+            tmdb_id=tmdb_id, title=title, language=language,
+            content_type='movie', poster_path='/poster.jpg',
+        )
+
+    def test_south_indian_category_includes_telugu(self):
+        self._movie(4001, 'Tamil Hit', 'ta')
+        self._movie(4002, 'Telugu Hit', 'te')
+        self._movie(4003, 'Hindi Hit', 'hi')
+
+        response = self.client.get(
+            reverse('movie_list_category', args=['south_indian'])
+        )
+        self.assertEqual(response.status_code, 200)
+        titles = [m['name'] for m in response.context['movies']]
+        self.assertIn('Tamil Hit', titles)
+        self.assertIn('Telugu Hit', titles)
+        self.assertNotIn('Hindi Hit', titles)
+
+    def test_bollywood_category_stays_hindi_only(self):
+        self._movie(4004, 'Hindi Hit', 'hi')
+        self._movie(4005, 'Telugu Miss', 'te')
+
+        response = self.client.get(
+            reverse('movie_list_category', args=['bollywood'])
+        )
+        titles = [m['name'] for m in response.context['movies']]
+        self.assertIn('Hindi Hit', titles)
+        self.assertNotIn('Telugu Miss', titles)
+
+    def test_home_and_category_page_show_the_same_telugu_movie(self):
+        # Both views read the same shared constants now; this pins the
+        # behaviour that used to diverge between them.
+        self._movie(4006, 'Telugu Everywhere', 'te')
+
+        home = self.client.get(reverse('index'))
+        category = self.client.get(
+            reverse('movie_list_category', args=['south_indian'])
+        )
+        home_titles = [m['name'] for m in home.context['south_indian']]
+        category_titles = [m['name'] for m in category.context['movies']]
+        self.assertIn('Telugu Everywhere', home_titles)
+        self.assertIn('Telugu Everywhere', category_titles)
+
+
 class DetailViewTests(TestCase):
     def test_year_is_none_when_release_date_missing(self):
         movie = Movie.objects.create(tmdb_id=3001, title='Undated')

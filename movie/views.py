@@ -56,6 +56,15 @@ def _format_queryset(qs, limit: int = 20) -> list:
     return result
 
 
+# Language groups shared by the home rows and the category pages. The South
+# Indian category page once hard-coded ['ta', 'ml', 'kn'] and silently dropped
+# Telugu while the home row included it — one constant makes that drift
+# impossible. Keep in sync with TMDB discover's `with_original_language`
+# filters in services/tmdb.py.
+BOLLYWOOD_LANGUAGES = ['hi']
+SOUTH_LANGUAGES = ['ta', 'te', 'ml', 'kn']
+
+
 def _get_paginated_movies(request, qs, per_page: int = 24):
     """
     Paginates a queryset. Ensures valid records are filtered at the database level.
@@ -148,12 +157,12 @@ class HomeView(TemplateView):
 
         bollywood_qs = (
             Movie.objects
-            .filter(content_type='movie', language='hi',adult=False)
+            .filter(content_type='movie', language__in=BOLLYWOOD_LANGUAGES, adult=False)
             .order_by('-popularity', '-vote_average')[:20]
         )
         south_qs = (
             Movie.objects
-            .filter(content_type='movie', language__in=['ta', 'te', 'ml', 'kn'],adult=False)
+            .filter(content_type='movie', language__in=SOUTH_LANGUAGES, adult=False)
             .order_by('-popularity', '-vote_average')[:20]
         )
 
@@ -484,10 +493,10 @@ class MovieListView(TemplateView):
         
         title = "All Movies"
         if category == 'bollywood':
-            qs = qs.filter(language='hi')
+            qs = qs.filter(language__in=BOLLYWOOD_LANGUAGES)
             title = "Bollywood Hits"
         elif category == 'south_indian':
-            qs = qs.filter(language__in=['ta','ml', 'kn'])
+            qs = qs.filter(language__in=SOUTH_LANGUAGES)
             title = "South Indian Blockbusters"
         elif category == 'top_rated':
             # Skip popularity default if specifically asking for top rated
