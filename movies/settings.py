@@ -70,7 +70,7 @@ TV_SHOWS_ENABLED = _flag('TV_SHOWS_ENABLED', default='False')
 # to the offline lexicon path either way rather than erroring.
 OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '')
 OPENROUTER_MODEL = os.environ.get(
-    'OPENROUTER_MODEL', 'google/gemma-4-31b-it:free'
+    'OPENROUTER_MODEL', 'nvidia/nemotron-3-ultra-550b-a55b:free'
 )
 # Fail fast rather than holding the detail page open while a free-tier model
 # is rate-limited or slow.

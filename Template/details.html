@@ -6,12 +6,15 @@
 <link rel="stylesheet" href="{% static 'styles/details.css' %}">
 {% endblock %}
 
-<main class="container-xl py-4">
+<div class="details-page container-fluid px-3 px-md-4 px-xl-5 py-4">
     {% if det %}
-    <section class="movie-details">
-        <h1>{{ det.name }}</h1>
-        <div class="row g-4 details-wrapper">
-            <div class="col-12 col-md-4 col-lg-3 movie-poster text-center text-md-start">
+    <!-- Top: Compact Cinematic Hero -->
+    <section class="movie-hero-banner">
+        {% if det.img.url %}
+        <div class="hero-backdrop" style="background-image: url('{{ det.img.url }}');"></div>
+        {% endif %}
+        <div class="hero-content">
+            <div class="movie-poster">
                 {% if det.img.url %}
                 <img src="{{ det.img.url }}" class="img-fluid" alt="{{ det.name }} Poster" loading="lazy" onerror="this.onerror=null; this.src='{% static 'images/icon3.jpg' %}'">
                 {% else %}
@@ -19,170 +22,183 @@
                 {% endif %}
             </div>
 
-            <div class="col-12 col-md-8 col-lg-9 movie-info">
-                {% if det.tagline %}
-                <p style="font-size: 1.2rem; font-style: italic; color: var(--clr-accent);">"{{ det.tagline }}"</p>
-                {% endif %}
+            <div class="hero-info">
+                <div class="hero-title-row">
+                    <div>
+                        <h1>{{ det.name }}</h1>
+                        {% if det.tagline %}
+                        <p class="movie-tagline">"{{ det.tagline }}"</p>
+                        {% endif %}
+                    </div>
+                    <span class="rating-pill">★ {{ det.rate }} / 10</span>
+                </div>
 
-                <p><strong>Release Date:</strong> {{ det.release_date }}</p>
-                <p><strong>Genres:</strong>
+                <div class="movie-quick-stats">
+                    <span class="release-pill">{{ det.release_date }}</span>
                     {% for genre in genres %}
                     <span class="badge">{{ genre.genre }}</span>
                     {% endfor %}
-                </p>
-                {% if det.director %}
-                <p><strong>Director:</strong> {{ det.director.name }}</p>
-                {% endif %}
-                {% if det.music_director %}
-                <p><strong>Music Director:</strong> {{ det.music_director }}</p>
-                {% endif %}
-                {% if det.main_actor %}
-                <p><strong>Main Actor:</strong> {{ det.main_actor.name }}</p>
-                {% endif %}
-                {% if det.main_actress %}
-                <p><strong>Main Actress:</strong> {{ det.main_actress }}</p>
-                {% endif %}
-                {% if det.villain %}
-                <p><strong>Villain:</strong> {{ det.villain }}</p>
-                {% endif %}
-                {% if det.comedian %}
-                <p><strong>Comedian:</strong> {{ det.comedian }}</p>
-                {% endif %}
-                {% if det.actor and not det.main_actor and not det.main_actress %}
-                <p><strong>Cast:</strong> {{ det.actor }}</p>
-                {% endif %}
-                <p><strong>Rating:</strong> ★ {{ det.rate }} / 10</p>
+                </div>
 
-                <div class="divider"></div>
-
-                <p><strong>Overview:</strong></p>
-                <p style="color: var(--clr-text); line-height: 1.6;">{{ det.description }}</p>
+                <p class="hero-overview">{{ det.description }}</p>
 
                 {% if det.watch_trailer %}
-                <a href="{{ det.watch_trailer }}" target="_blank" rel="noopener noreferrer" class="btn-primary"
-                    style="display: inline-flex; align-items: center; gap: 8px; margin-top: 16px; text-decoration: none;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                    </svg>
-                    Watch Trailer
-                </a>
+                <div class="hero-actions">
+                    <a href="{{ det.watch_trailer }}" target="_blank" rel="noopener noreferrer" class="trailer-btn">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                        </svg>
+                        Watch Trailer
+                    </a>
+                </div>
                 {% endif %}
             </div>
         </div>
     </section>
 
-    <div class="divider"></div>
-    
-    <section class="review-section">
-        <div class="reviews-header flex-column flex-md-row">
-            <h2>User Reviews</h2>
-            <p class="review-count mt-2 mt-md-0">{% if reviews %}{{ reviews.count }} review{{ reviews.count|pluralize }}{% else %}No reviews yet{% endif %}</p>
-        </div>
-
-        {% if review_insight %}
-        <!-- AI review intelligence: aspect sentiment + generated summary.
-             Rendered from the cached ReviewAnalysis row; the view guarantees
-             this value is None (never an error) when analysis is impossible. -->
-        <div class="review-insight-card" id="review-insight"
-             data-source="{{ review_insight.source }}">
-            <div class="insight-top">
-                <div class="insight-summary">
-                    <span class="insight-badge {{ review_insight.sentiment }}">
-                        {{ review_insight.sentiment_label }}
-                    </span>
-                    <span class="insight-provenance"
-                          title="How this analysis was produced">
-                        {{ review_insight.source_label }}
-                    </span>
-                    <p class="insight-text">{{ review_insight.summary }}</p>
+    <!-- Bottom: 2-Column Split (Cast & AI Insight | User Reviews) -->
+    <div class="details-lower-grid">
+        <aside class="details-sidebar">
+            <section class="cast-crew-card">
+                <h2>Cast &amp; Crew</h2>
+                <div class="movie-meta-grid">
+                    {% if det.director %}
+                    <p><strong>Director</strong><span>{{ det.director.name }}</span></p>
+                    {% endif %}
+                    {% if det.music_director %}
+                    <p><strong>Music Director</strong><span>{{ det.music_director }}</span></p>
+                    {% endif %}
+                    {% if det.main_actor %}
+                    <p><strong>Main Actor</strong><span>{{ det.main_actor.name }}</span></p>
+                    {% endif %}
+                    {% if det.main_actress %}
+                    <p><strong>Main Actress</strong><span>{{ det.main_actress }}</span></p>
+                    {% endif %}
+                    {% if det.villain %}
+                    <p><strong>Villain</strong><span>{{ det.villain }}</span></p>
+                    {% endif %}
+                    {% if det.comedian %}
+                    <p><strong>Comedian</strong><span>{{ det.comedian }}</span></p>
+                    {% endif %}
+                    {% if det.actor and not det.main_actor and not det.main_actress %}
+                    <p><strong>Cast</strong><span>{{ det.actor }}</span></p>
+                    {% endif %}
                 </div>
-                <div class="insight-stats">
-                    <div class="insight-stat">
-                        <strong>{{ review_insight.positive_pct }}%</strong>
-                        <span>positive</span>
+            </section>
+
+            {% if review_insight %}
+            <!-- AI review intelligence: aspect sentiment + generated summary.
+                 Rendered from the cached ReviewAnalysis row; the view guarantees
+                 this value is None (never an error) when analysis is impossible. -->
+            <div class="review-insight-card" id="review-insight"
+                 data-source="{{ review_insight.source }}">
+                <div class="insight-top">
+                    <div class="insight-summary">
+                        <span class="insight-badge {{ review_insight.sentiment }}">
+                            {{ review_insight.sentiment_label }}
+                        </span>
+                        <span class="insight-provenance"
+                              title="How this analysis was produced">
+                            {{ review_insight.source_label }}
+                        </span>
+                        <p class="insight-text">{{ review_insight.summary }}</p>
                     </div>
-                    <div class="insight-stat">
-                        <strong>{{ review_insight.average_rating|floatformat:1 }}★</strong>
-                        <span>avg rating</span>
+                    <div class="insight-stats">
+                        <div class="insight-stat">
+                            <strong>{{ review_insight.positive_pct }}%</strong>
+                            <span>positive</span>
+                        </div>
+                        <div class="insight-stat">
+                            <strong>{{ review_insight.average_rating|floatformat:1 }}★</strong>
+                            <span>avg rating</span>
+                        </div>
                     </div>
+                </div>
+
+                <div class="insight-aspects">
+                    {% for aspect in review_insight.aspects %}
+                    <div class="aspect-row">
+                        <span class="aspect-name">{{ aspect.name }}</span>
+                        <div class="aspect-bar" title="{{ aspect.score }} / 5 — {{ aspect.insight }}">
+                            <div class="aspect-fill" style="width: {{ aspect.pct }}%"></div>
+                        </div>
+                        <span class="aspect-score">{{ aspect.score }}★</span>
+                    </div>
+                    {% endfor %}
                 </div>
             </div>
+            {% endif %}
+        </aside>
 
-            <div class="insight-aspects">
-                {% for aspect in review_insight.aspects %}
-                <div class="aspect-row">
-                    <span class="aspect-name">{{ aspect.name }}</span>
-                    <div class="aspect-bar" title="{{ aspect.score }} / 5 — {{ aspect.insight }}">
-                        <div class="aspect-fill" style="width: {{ aspect.pct }}%"></div>
+        <section class="review-section reviews-column">
+            <div class="reviews-header">
+                <h2>User Reviews</h2>
+                <p class="review-count">{% if reviews %}{{ reviews.count }} review{{ reviews.count|pluralize }}{% else %}No reviews yet{% endif %}</p>
+            </div>
+
+            <form method="post" class="review-form" id="review-form">
+                {% csrf_token %}
+                <div class="review-form-header">
+                    <h3>Submit Your Review</h3>
+                    <div class="star-rating">
+                        <input type="radio" id="star5" name="rating" value="5" required>
+                        <label for="star5" title="5 stars"></label>
+                        <input type="radio" id="star4" name="rating" value="4">
+                        <label for="star4" title="4 stars"></label>
+                        <input type="radio" id="star3" name="rating" value="3">
+                        <label for="star3" title="3 stars"></label>
+                        <input type="radio" id="star2" name="rating" value="2">
+                        <label for="star2" title="2 stars"></label>
+                        <input type="radio" id="star1" name="rating" value="1">
+                        <label for="star1" title="1 star"></label>
                     </div>
-                    <span class="aspect-score">{{ aspect.score }}★</span>
+                </div>
+
+                <textarea id="review_text" name="review_text" placeholder="What did you think of the movie? Share your thoughts..." required></textarea>
+                <div class="review-form-actions">
+                    <button type="button" id="submit-review-btn" onclick="submitReview()">Publish Review</button>
+                </div>
+            </form>
+            <div id="review-message" style="margin-top: 12px; padding: 12px; border-radius: 8px; display: none; font-weight: 600;"></div>
+
+            <div class="divider" style="margin: 20px 0;"></div>
+
+            <div id="reviews-list" class="reviews-grid">
+                {% for review in reviews %}
+                <div class="review-card">
+                    <div class="review-meta">
+                        <span class="review-user">
+                            {% if review.user %}{{ review.user.username }}{% else %}Anonymous Visitor{% endif %}
+                        </span>
+                        <span class="review-date">{{ review.created_at|date:"M d, Y" }}</span>
+                    </div>
+                    <div class="review-rating">
+                        {% for i in "12345" %}
+                            <span class="star {% if forloop.counter <= review.rating %}filled{% endif %}">★</span>
+                        {% endfor %}
+                    </div>
+                    <div class="review-content">
+                        {{ review.review_text }}
+                    </div>
+                    {% if review.sentiment_score is not None %}
+                    <div class="sentiment-badge {% if review.sentiment_score > 0 %}positive{% elif review.sentiment_score < 0 %}negative{% else %}neutral{% endif %}" 
+                         title="Sentiment Score: {{ review.sentiment_score|floatformat:2 }}">
+                        {% if review.sentiment_score > 0.1 %}😊 Positive
+                        {% elif review.sentiment_score < -0.1 %}🙁 Negative
+                        {% else %}😐 Neutral
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+                {% empty %}
+                <div class="no-reviews">
+                    <p>Be the first to review this movie!</p>
                 </div>
                 {% endfor %}
             </div>
-        </div>
-        {% endif %}
-
-        <div id="reviews-list" class="row g-3">
-            {% for review in reviews %}
-            <div class="col-12">
-                <div class="review-card">
-                <div class="review-meta">
-                    <span class="review-user">
-                        {% if review.user %}{{ review.user.username }}{% else %}Anonymous Visitor{% endif %}
-                    </span>
-                    <span class="review-date">{{ review.created_at|date:"M d, Y" }}</span>
-                </div>
-                <div class="review-rating">
-                    {% for i in "12345" %}
-                        <span class="star {% if forloop.counter <= review.rating %}filled{% endif %}">★</span>
-                    {% endfor %}
-                </div>
-                <div class="review-content">
-                    {{ review.review_text }}
-                </div>
-                {% if review.sentiment_score is not None %}
-                <div class="sentiment-badge {% if review.sentiment_score > 0 %}positive{% elif review.sentiment_score < 0 %}negative{% else %}neutral{% endif %}" 
-                     title="Sentiment Score: {{ review.sentiment_score|floatformat:2 }}">
-                    {% if review.sentiment_score > 0.1 %}😊 Positive
-                    {% elif review.sentiment_score < -0.1 %}🙁 Negative
-                    {% else %}😐 Neutral
-                    {% endif %}
-                </div>
-                {% endif %}
-                </div>
-            </div>
-            {% empty %}
-            <div class="col-12 text-center text-muted py-5">
-                <p class="fs-5">Be the first to review this movie!</p>
-            </div>
-            {% endfor %}
-        </div>
-
-        <div class="divider" style="margin: 40px 0;"></div>
-
-        <h2>Submit Your Review</h2>
-        <form method="post" class="review-form" id="review-form">
-            {% csrf_token %}
-            <div class="star-rating">
-                <input type="radio" id="star5" name="rating" value="5" required>
-                <label for="star5" title="5 stars"></label>
-                <input type="radio" id="star4" name="rating" value="4">
-                <label for="star4" title="4 stars"></label>
-                <input type="radio" id="star3" name="rating" value="3">
-                <label for="star3" title="3 stars"></label>
-                <input type="radio" id="star2" name="rating" value="2">
-                <label for="star2" title="2 stars"></label>
-                <input type="radio" id="star1" name="rating" value="1">
-                <label for="star1" title="1 star"></label>
-            </div>
-
-            <textarea id="review_text" name="review_text" placeholder="What did you think of the movie? Share your thoughts..." required></textarea>
-            <br>
-            <button type="button" id="submit-review-btn" onclick="submitReview()">Publish Review</button>
-        </form>
-        <div id="review-message" style="margin-top: 16px; padding: 12px; border-radius: 8px; display: none; font-weight: 600;"></div>
-    </section>
+        </section>
+    </div>
 
     {% else %}
     <!-- Data wasn't available — TMDB call may have failed or is very slow -->
@@ -197,7 +213,7 @@
             Home</a>
     </div>
     {% endif %}
-</main>
+</div>
 
 <script>
     // Track that this movie was opened, for future recommendations.
