@@ -37,7 +37,7 @@
                 {% block sear %}
                 <div class="search-container ms-lg-4">
                     <form method="GET" action="{% url 'search_results' %}" id="search-form" autocomplete="off" class="d-flex align-items-center">
-                        <input class="tex" type="text" name="query" id="search-input" placeholder="Search movies, shows…" value="{{ query }}">
+                        <input class="tex" type="text" name="query" id="search-input" placeholder="Search movies{% if tv_shows_enabled %}, shows{% endif %}…" value="{{ query }}">
                         <button class="sea" type="submit">Search</button>
                     </form>
                     <div id="search-results"></div>

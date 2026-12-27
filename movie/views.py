@@ -303,6 +303,9 @@ class ReviewCreateView(View):
                 )
 
             movie = get_object_or_404(Movie, tmdb_id=tmdb_id)
+            # Hidden TV rows must not accept writes either.
+            if movie.content_type == 'tv' and not settings.TV_SHOWS_ENABLED:
+                raise Http404
 
             # Sentiment Analysis
             sentiment = 0.0
@@ -344,12 +347,12 @@ class GenreHTMLView(TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        genres  = (
-            Genre.objects
-            .filter(movies__isnull=False)
-            .distinct()
-            .order_by('name')
-        )
+        genres = Genre.objects.filter(movies__isnull=False)
+        if not settings.TV_SHOWS_ENABLED:
+            # Hide genres whose only titles are TV shows — they would open
+            # an empty detail page (which already filters to movies).
+            genres = genres.filter(movies__content_type='movie')
+        genres = genres.distinct().order_by('name')
         context['cat'] = [
             {
                 'genre_id': g.id, 
@@ -435,8 +438,11 @@ class TVShowDetailView(TemplateView):
             raise Http404
         context = super().get_context_data(**kwargs)
         tmdb_id = self.kwargs.get('tmdb_id')
+        # This is a TV detail route: movie ids belong on /movie/<id>/ and
+        # must not render through show_details.html.
         movie = get_object_or_404(
-            Movie.objects.prefetch_related('genres'), tmdb_id=tmdb_id
+            Movie.objects.filter(content_type='tv').prefetch_related('genres'),
+            tmdb_id=tmdb_id,
         )
         # Group the crew in a single query instead of calling the Movie helper
         # properties, each of which issues its own query per role.
@@ -641,6 +647,9 @@ class WatchHistoryCreateView(View):
 
             data = json.loads(request.body)
             movie = get_object_or_404(Movie, tmdb_id=data.get('tmdb_id'))
+            # Hidden TV rows must not accept writes either.
+            if movie.content_type == 'tv' and not settings.TV_SHOWS_ENABLED:
+                raise Http404
             WatchHistory.objects.get_or_create(
                 user=request.user,
                 movie=movie,

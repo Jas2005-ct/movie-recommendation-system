@@ -228,6 +228,53 @@ class TvShowsHiddenTests(TestCase):
         self.assertIn('Secret Agent Movie', titles)
         self.assertNotIn('Secret Serial', titles)
 
+    def test_review_api_rejects_tv_rows(self):
+        # The write APIs must be gated too, or hidden TV rows could still
+        # collect reviews through POST /api/reviews/.
+        response = self.client.post(
+            reverse('add_review'),
+            data=json.dumps({
+                'tmdb_id': self.show.tmdb_id, 'rating': 5,
+                'review_text': 'Sneaky review.',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Review.objects.count(), 0)
+        # Movie rows still accept reviews.
+        ok = self.client.post(
+            reverse('add_review'),
+            data=json.dumps({
+                'tmdb_id': self.movie.tmdb_id, 'rating': 5,
+                'review_text': 'Fine review.',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(ok.status_code, 200)
+
+    def test_watch_history_api_rejects_tv_rows(self):
+        from django.contrib.auth.models import User
+        user = User.objects.create_user(username='tvviewer', password='pass12345')
+        self.client.force_login(user)
+        response = self.client.post(
+            reverse('add_watch_history'),
+            data=json.dumps({'tmdb_id': self.show.tmdb_id}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(WatchHistory.objects.count(), 0)
+
+    def test_genre_with_only_tv_titles_is_hidden(self):
+        tv_genre = Genre.objects.create(tmdb_id=901, name='Zzz TV Only')
+        movie_genre = Genre.objects.create(tmdb_id=902, name='Aaa Real')
+        MovieGenre.objects.create(movie=self.show, genre=tv_genre)
+        MovieGenre.objects.create(movie=self.movie, genre=movie_genre)
+
+        response = self.client.get(reverse('genre'))
+        names = [g['genre'] for g in response.context['cat']]
+        self.assertIn('Aaa Real', names)
+        self.assertNotIn('Zzz TV Only', names)
+
 
 @override_settings(TV_SHOWS_ENABLED=True)
 class TvShowsEnabledTests(TestCase):
@@ -275,6 +322,20 @@ class TvShowsEnabledTests(TestCase):
     def test_search_includes_tv_titles_again(self):
         response = self.client.get(reverse('search_results'), {'query': 'Visible'})
         self.assertContains(response, 'Visible Serial')
+
+    def test_autocomplete_includes_tv_titles_again(self):
+        response = self.client.get(
+            reverse('search_suggestions'), {'query': 'Visible'}
+        )
+        titles = [r['title'] for r in response.json()['results']]
+        self.assertIn('Visible Serial', titles)
+
+    def test_tv_detail_rejects_movie_ids(self):
+        # /tv-shows/<movie-id>/ must 404: movies live on /movie/<id>/.
+        response = self.client.get(
+            reverse('show_details', args=[self.movie.tmdb_id])
+        )
+        self.assertEqual(response.status_code, 404)
 
 
 class DetailViewTests(TestCase):
