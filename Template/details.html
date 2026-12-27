@@ -34,7 +34,9 @@
                 </div>
 
                 <div class="movie-quick-stats">
+                    {% if det.release_date %}
                     <span class="release-pill">{{ det.release_date }}</span>
+                    {% endif %}
                     {% for genre in genres %}
                     <span class="badge">{{ genre.genre }}</span>
                     {% endfor %}

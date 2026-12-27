@@ -8,6 +8,17 @@
     margin: 0 auto;
 }
 
+/* show_details.html (TV details) still wraps its content in <main> and links
+   this stylesheet; it keeps the original constrained column. The redesigned
+   details page uses .details-page above, so the old global `main` rule must
+   not come back — it would clamp the new full-width hero too. */
+main.tv-show-details {
+    padding: var(--sp-xl);
+    max-width: 1080px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
 /* ── Movie details card ──────────────────────────────────── */
 .movie-details {
     background: var(--clr-bg-card);
@@ -48,7 +59,7 @@
     }
 }
 
-/* ── Option 1: Compact Cinematic Hero + 2-Column Lower Grid ─ */
+/* ── Compact Cinematic Hero + 2-Column Lower Grid ────────── */
 .movie-hero-banner {
     position: relative;
     overflow: hidden;
@@ -450,18 +461,15 @@
     scrollbar-color: var(--clr-accent-dim) transparent;
 }
 
-#reviews-list::-webkit-scrollbar,
-.details-column .movie-details::-webkit-scrollbar {
+#reviews-list::-webkit-scrollbar {
     width: 6px;
 }
 
-#reviews-list::-webkit-scrollbar-track,
-.details-column .movie-details::-webkit-scrollbar-track {
+#reviews-list::-webkit-scrollbar-track {
     background: transparent;
 }
 
-#reviews-list::-webkit-scrollbar-thumb,
-.details-column .movie-details::-webkit-scrollbar-thumb {
+#reviews-list::-webkit-scrollbar-thumb {
     background: var(--clr-accent-dim);
     border-radius: 3px;
 }
