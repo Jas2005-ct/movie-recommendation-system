@@ -104,11 +104,23 @@ class Movie(models.Model):
     # ------------------------------------------------------------------
     synced_at = models.DateTimeField(auto_now=True)
 
+    # ------------------------------------------------------------------
+    # Semantic search (see movie/services/embeddings.py)
+    # ------------------------------------------------------------------
+    # Stored as a JSON float array rather than a pgvector `vector(384)` so the
+    # schema runs identically on local PostgreSQL, on SQLite in dev/tests and
+    # on Supabase. 384 dims = sentence-transformers/all-MiniLM-L6-v2.
+    embedding = models.TextField(null=True, blank=True, default="")
+    # SHA-256 of the embedded text. Lets `sync_embeddings` detect a synopsis
+    # refreshed by `sync_movies` and re-embed just that row.
+    embedding_key = models.CharField(max_length=64, blank=True, default="")
+
     class Meta:
         ordering  = ['-popularity']
         indexes   = [
             models.Index(fields=['content_type', 'language']),
             models.Index(fields=['content_type', 'popularity']),
+            models.Index(fields=['release_date']),
         ]
 
     def __str__(self):
@@ -119,19 +131,24 @@ class Movie(models.Model):
     # ------------------------------------------------------------------
     @property
     def poster_url(self):
-        if self.poster_path:
-            return f"https://image.tmdb.org/t/p/w500{self.poster_path}"
-        return ''
+        if not self.poster_path:
+            return ''
+        # TMDB stores a path; other providers (e.g. Watchmode) return full URLs.
+        if self.poster_path.startswith(('http://', 'https://')):
+            return self.poster_path
+        return f"https://image.tmdb.org/t/p/w500{self.poster_path}"
 
     @property
     def backdrop_url(self):
-        if self.backdrop_path:
-            return f"https://image.tmdb.org/t/p/original{self.backdrop_path}"
-        return ''
+        if not self.backdrop_path:
+            return ''
+        if self.backdrop_path.startswith(('http://', 'https://')):
+            return self.backdrop_path
+        return f"https://image.tmdb.org/t/p/original{self.backdrop_path}"
 
     @property
     def year(self):
-        return self.release_date.year if self.release_date else ''
+        return self.release_date.year if self.release_date else None
 
     def _get_crew_names(self, role):
         return ", ".join(self.crew.filter(role=role).values_list('person__name', flat=True))
@@ -163,7 +180,6 @@ class Movie(models.Model):
     @property
     def cast(self):
         # Concatenate main actor, actress, villain, comedian for a simple cast string
-        from itertools import filterfalse
         roles = filter(None, [self.main_actor, self.main_actress, self.villain, self.comedian])
         return ", ".join(roles)
 
@@ -261,6 +277,9 @@ class Review(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['movie', '-created_at']),
+        ]
 
     def __str__(self):
         return f"Review {self.rating}★ — {self.movie.title}"
@@ -277,6 +296,12 @@ class WatchHistory(models.Model):
 
     class Meta:
         ordering = ['-watched_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'movie'],
+                name='unique_watch_history_per_user_movie',
+            ),
+        ]
 
     def __str__(self):
         return f"{self.user} watched {self.movie.title}"
@@ -305,3 +330,59 @@ class EmotionLog(models.Model):
 
     def __str__(self):
         return f"Emotion: {self.emotion} ({self.captured_at:%Y-%m-%d})"
+
+
+# =============================================================================
+# AI-GENERATED CONTENT
+# =============================================================================
+
+class ReviewAnalysis(models.Model):
+    """
+    Cached per-movie analysis of user reviews ("should I watch this?").
+
+    Produced on demand by movie/services/review_ai.py and stored so the detail
+    page never waits on an LLM call on a warm load. `reviews_fingerprint` is
+    the cache key: it folds in the review count, newest id, rating total and
+    newest timestamp, so adds, deletes and rating changes all rebuild the row.
+    Rows written before the field existed carry an empty fingerprint and fall
+    back to the old count-only rule until they rebuild.
+
+    `source` records how it was produced, which is what makes the feature
+    trustworthy rather than a black box:
+        * 'llm'     — OpenRouter free-tier model, aspect-level analysis
+        * 'lexicon' — offline fallback: aspect lexicons + TextBlob polarity
+    """
+
+    SOURCE_LLM     = 'llm'
+    SOURCE_LEXICON = 'lexicon'
+    SOURCE_CHOICES = [
+        (SOURCE_LLM,     'AI model'),
+        (SOURCE_LEXICON, 'Local sentiment model'),
+    ]
+
+    SENTIMENT_CHOICES = [
+        ('positive', 'Positive'),
+        ('mixed',    'Mixed'),
+        ('negative', 'Negative'),
+    ]
+
+    movie          = models.OneToOneField(Movie, on_delete=models.CASCADE, related_name='review_analysis')
+    aspects        = models.JSONField(default=list, blank=True)
+    summary        = models.TextField(blank=True, default='')
+    sentiment      = models.CharField(max_length=10, choices=SENTIMENT_CHOICES, default='mixed')
+    positive_pct   = models.IntegerField(default=0)
+    average_rating = models.FloatField(default=0.0)
+    source         = models.CharField(max_length=10, choices=SOURCE_CHOICES, default=SOURCE_LEXICON)
+    review_count   = models.IntegerField(default=0)
+    reviews_fingerprint = models.CharField(max_length=64, blank=True, default='')
+    model_used     = models.CharField(max_length=120, blank=True, default='')
+    created_at     = models.DateTimeField(auto_now_add=True)
+    updated_at     = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'movie_review_analysis'
+        verbose_name = 'Review Analysis'
+        verbose_name_plural = 'Review Analyses'
+
+    def __str__(self):
+        return f"Analysis for {self.movie.title} ({self.review_count} reviews, {self.source})"

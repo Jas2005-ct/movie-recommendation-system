@@ -27,7 +27,9 @@
             <div class="collapse navbar-collapse" id="navbarNav">
                 <ul class="navbar-nav me-auto mb-2 mb-lg-0 navigation d-flex align-items-center">
                     <li class="nav-item"><a class="nav-link px-3" href="{% url 'movie_list' %}">Movies</a></li>
+                    {% if tv_shows_enabled %}
                     <li class="nav-item"><a class="nav-link px-3" href="{% url 'show' %}">TV Shows</a></li>
+                    {% endif %}
                     <li class="nav-item"><a class="nav-link px-3" href="{% url 'genre' %}">Genre</a></li>
                     <li class="nav-item"><a class="nav-link px-3" href="{% url 'sort' %}">Category</a></li>
                     <li class="nav-item"><a class="nav-link px-3" href="{% url 'camera_page' %}">Capture Emotion</a></li>
@@ -35,7 +37,7 @@
                 {% block sear %}
                 <div class="search-container ms-lg-4">
                     <form method="GET" action="{% url 'search_results' %}" id="search-form" autocomplete="off" class="d-flex align-items-center">
-                        <input class="tex" type="text" name="query" id="search-input" placeholder="Search movies, shows…" value="{{ query }}">
+                        <input class="tex" type="text" name="query" id="search-input" placeholder="Search movies{% if tv_shows_enabled %}, shows{% endif %}…" value="{{ query }}">
                         <button class="sea" type="submit">Search</button>
                     </form>
                     <div id="search-results"></div>
@@ -103,8 +105,15 @@
         {% block content %}{% endblock %}
     </main>
     <footer class="mt-auto py-3">
-        <p>&copy; 2024 <span style="color: var(--clr-accent); font-weight: 600;">StoryScroll</span>. All Rights
-            Reserved.</p>
+        <p>&copy; 2024 <span style="color: var(--clr-accent); font-weight: 600;">CineMatch</span>. All Rights
+            Reserved.
+            {% if movie_data_provider == 'watchmode' %}
+            Movie data provided by <a href="https://www.watchmode.com/" target="_blank"
+                rel="noopener noreferrer">Watchmode</a>.
+            {% else %}
+            This product uses the TMDB API but is not endorsed or certified by TMDB.
+            {% endif %}
+        </p>
     </footer>
 
     <!-- Bootstrap JS Bundle with Popper -->
