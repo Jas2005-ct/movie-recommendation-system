@@ -10,8 +10,8 @@ from django.conf import settings
 from django.views.generic import TemplateView
 from django.db import models, connection
 from django.core.exceptions import ValidationError
-from django.shortcuts import get_object_or_404
-from django.http import JsonResponse, Http404
+from django.shortcuts import get_object_or_404, render
+from django.http import HttpResponse, JsonResponse, Http404
 from django.views import View
 from textblob import TextBlob
 import json
@@ -24,7 +24,7 @@ from .models import Movie, Genre, MovieGenre, Review, WatchHistory, EmotionLog
 from .languages import BOLLYWOOD_LANGUAGES, SOUTH_LANGUAGES
 from .services import search as search_service
 from .services.search import CANDIDATE_LIMIT
-from .services.review_ai import insight_for_view
+from .services.review_ai import current_insight, insight_for_view
 
 logger = logging.getLogger(__name__)
 
@@ -258,6 +258,27 @@ class MovieDetailHTMLView(TemplateView):
         context['review_insight'] = insight_for_view(movie)
 
         return context
+
+
+class ReviewInsightPartialView(View):
+    """Read-only review-insight card fragment for detail-page polling.
+
+    The detail page serves the offline analysis instantly while a
+    background thread upgrades it with the LLM; this endpoint lets the
+    browser swap the card in place once that upgrade lands. It only reads
+    the cached row (via ``current_insight``) — never analyses, stores or
+    spawns anything — so polling cannot burn LLM quota.
+    """
+
+    def get(self, request, tmdb_id):
+        movie = get_object_or_404(Movie, tmdb_id=tmdb_id)
+        if movie.content_type == 'tv' and not settings.TV_SHOWS_ENABLED:
+            raise Http404
+        insight = current_insight(movie)
+        if insight is None:
+            return HttpResponse(status=204)
+        return render(request, 'review_insight_card.html',
+                      {'review_insight': insight})
 
 
 # =============================================================================

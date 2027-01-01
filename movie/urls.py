@@ -5,6 +5,7 @@ urlpatterns = [
     # --- HTML Frontend Routes (DB-backed, no live API calls) ---
     path('',                          views.HomeView.as_view(),             name='index'),
     path('movie/<int:tmdb_id>/',      views.MovieDetailHTMLView.as_view(),  name='movie_detail'),
+    path('movie/<int:tmdb_id>/review-insight/', views.ReviewInsightPartialView.as_view(), name='review_insight_partial'),
     path('camera/',                   views.EmotionCaptureHTMLView.as_view(), name='camera_page'),
     path('category/',                 views.CategoryHTMLView.as_view(),     name='sort'),
     path('genre/',                    views.GenreHTMLView.as_view(),        name='genre'),

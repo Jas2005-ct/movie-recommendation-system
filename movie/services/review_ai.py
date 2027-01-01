@@ -40,6 +40,7 @@ import json
 import logging
 import re
 import threading
+import time
 
 from django.conf import settings
 from textblob import TextBlob
@@ -123,6 +124,23 @@ def insight_for_view(movie: Movie) -> dict | None:
     return _to_view_model(analysis)
 
 
+def current_insight(movie: Movie) -> dict | None:
+    """Read-only view model of the stored analysis, for detail-page polling.
+
+    Deliberately separate from :func:`insight_for_view`: polling must never
+    analyse, store or spawn an LLM refresh — it only reports whether the
+    background upgrade has landed yet.
+    """
+    try:
+        analysis = ReviewAnalysis.objects.filter(movie=movie).first()
+    except Exception:
+        logger.exception("Review insight lookup failed for movie %s", movie.tmdb_id)
+        return None
+    if analysis is None:
+        return None
+    return _to_view_model(analysis)
+
+
 def analyse_movie(movie: Movie, force: bool = False) -> ReviewAnalysis | None:
     """Return the cached analysis for ``movie``, rebuilding it when stale.
 
@@ -152,7 +170,10 @@ def analyse_movie(movie: Movie, force: bool = False) -> ReviewAnalysis | None:
             movie, reviews, _lexicon_analysis(reviews),
             ReviewAnalysis.SOURCE_LEXICON, 'textblob-lexicon', fingerprint,
         )
-        _spawn_llm_refresh(movie)
+        if _spawn_llm_refresh(movie):
+            # Transient, not a DB field: tells this request's template (and
+            # its poller) that an upgrade is genuinely in flight right now.
+            analysis._llm_pending = True
         return analysis
 
     data = None
@@ -224,13 +245,13 @@ def _store_analysis(
     return analysis
 
 
-def _spawn_llm_refresh(movie: Movie) -> None:
+def _spawn_llm_refresh(movie: Movie) -> bool:
     """Start a background LLM refresh, bounded to ``_MAX_LLM_REFRESHES``.
 
     The cap matters because a crawler walking detail pages would otherwise
     open one OpenRouter call per cache miss at once. When no slot is free
     the offline result stays served; the upgrade simply waits for the next
-    review change on that movie.
+    review change on that movie. Returns True only when a thread started.
     """
     global _refreshes_active
 
@@ -240,7 +261,7 @@ def _spawn_llm_refresh(movie: Movie) -> None:
                 "LLM refresh for movie %s skipped (%d already in flight)",
                 movie.tmdb_id, _refreshes_active,
             )
-            return
+            return False
         _refreshes_active += 1
     try:
         thread = threading.Thread(
@@ -251,6 +272,8 @@ def _spawn_llm_refresh(movie: Movie) -> None:
     except Exception:
         _release_refresh_slot()
         logger.exception("Could not start LLM refresh for movie %s", movie.tmdb_id)
+        return False
+    return True
 
 
 def _release_refresh_slot() -> None:
@@ -276,11 +299,17 @@ def _llm_refresh(movie_pk: int) -> None:
                 and _cache_is_valid(existing, count, fingerprint)):
             return  # another thread already upgraded this exact state
         reviews = list(movie.reviews.all().order_by('-created_at')[:200])
+        started_at = time.monotonic()
         data = _llm_analysis(movie, reviews)
         if data is None:
             return  # keep the offline result; the next review change retries
         _store_analysis(movie, reviews, data, ReviewAnalysis.SOURCE_LLM,
                         settings.OPENROUTER_MODEL, fingerprint)
+        logger.info(
+            "Review AI: movie %s upgraded to LLM (%s, %d reviews, %.1fs)",
+            movie.tmdb_id, settings.OPENROUTER_MODEL, len(reviews),
+            time.monotonic() - started_at,
+        )
     except Exception:
         logger.exception(
             "Background review-ai refresh failed for movie %s", movie_pk
@@ -388,6 +417,7 @@ def _llm_analysis(movie: Movie, reviews: list[Review]) -> dict | None:
 
     try:
         client = _get_openai_client()
+        started_at = time.monotonic()
         response = client.chat.completions.create(
             model=settings.OPENROUTER_MODEL,
             messages=[
@@ -401,6 +431,13 @@ def _llm_analysis(movie: Movie, reviews: list[Review]) -> dict | None:
         logger.warning("OpenRouter analysis failed for %s; using lexicon path",
                        movie.tmdb_id, exc_info=True)
         return None
+
+    # HTTP-layer success (metadata only — never log review/response text).
+    logger.info(
+        "OpenRouter request succeeded for movie %s (model=%s, %.1fs, %d chars returned)",
+        movie.tmdb_id, settings.OPENROUTER_MODEL,
+        time.monotonic() - started_at, len(raw),
+    )
 
     parsed = _parse_json(raw)
     if parsed is None:
@@ -655,4 +692,7 @@ def _to_view_model(analysis: ReviewAnalysis) -> dict:
         'source': analysis.source,
         'source_label': analysis.get_source_display(),
         'is_llm': analysis.source == ReviewAnalysis.SOURCE_LLM,
+        # Only set transiently by analyse_movie when this very request
+        # queued the background upgrade; DB rows never carry it.
+        'llm_pending': bool(getattr(analysis, '_llm_pending', False)),
     }

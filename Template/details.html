@@ -92,44 +92,10 @@
             {% if review_insight %}
             <!-- AI review intelligence: aspect sentiment + generated summary.
                  Rendered from the cached ReviewAnalysis row; the view guarantees
-                 this value is None (never an error) when analysis is impossible. -->
-            <div class="review-insight-card" id="review-insight"
-                 data-source="{{ review_insight.source }}">
-                <div class="insight-top">
-                    <div class="insight-summary">
-                        <span class="insight-badge {{ review_insight.sentiment }}">
-                            {{ review_insight.sentiment_label }}
-                        </span>
-                        <span class="insight-provenance"
-                              title="How this analysis was produced">
-                            {{ review_insight.source_label }}
-                        </span>
-                        <p class="insight-text">{{ review_insight.summary }}</p>
-                    </div>
-                    <div class="insight-stats">
-                        <div class="insight-stat">
-                            <strong>{{ review_insight.positive_pct }}%</strong>
-                            <span>positive</span>
-                        </div>
-                        <div class="insight-stat">
-                            <strong>{{ review_insight.average_rating|floatformat:1 }}★</strong>
-                            <span>avg rating</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="insight-aspects">
-                    {% for aspect in review_insight.aspects %}
-                    <div class="aspect-row">
-                        <span class="aspect-name">{{ aspect.name }}</span>
-                        <div class="aspect-bar" title="{{ aspect.score }} / 5 — {{ aspect.insight }}">
-                            <div class="aspect-fill" style="width: {{ aspect.pct }}%"></div>
-                        </div>
-                        <span class="aspect-score">{{ aspect.score }}★</span>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
+                 this value is None (never an error) when analysis is impossible.
+                 The poller at the bottom of this page swaps this card in place
+                 once the background LLM upgrade lands (data-llm-pending). -->
+            {% include 'review_insight_card.html' %}
             {% endif %}
         </aside>
 
@@ -231,6 +197,43 @@
             },
             body: JSON.stringify({ tmdb_id: tmdbId })
         }).catch(err => console.error('Could not record watch history:', err));
+    })();
+
+    // If this page load queued a background LLM upgrade (data-llm-pending),
+    // poll the read-only card fragment until the AI card lands, then swap it
+    // in place — no manual reload. Lexicon fragments are discarded untouched,
+    // so the card never flickers; on timeout the pending cue is removed and
+    // the honest lexicon card simply stays.
+    (function pollReviewInsight() {
+        const card = document.getElementById('review-insight');
+        if (!card || card.dataset.llmPending !== 'true') return;
+        const url = '{% url "review_insight_partial" det.id %}';
+        const deadline = Date.now() + 75000;
+        let swapped = false;
+        function tick() {
+            if (swapped || !card.isConnected) return;
+            if (!document.hidden) {
+                fetch(url)
+                    .then(r => r.ok ? r.text() : '')
+                    .then(html => {
+                        if (!html) return;
+                        const tmp = document.createElement('div');
+                        tmp.innerHTML = html;
+                        const fresh = tmp.querySelector('#review-insight');
+                        if (fresh && fresh.dataset.source === 'llm') {
+                            swapped = true;
+                            card.replaceWith(fresh);
+                        }
+                    })
+                    .catch(() => { /* keep polling until the deadline */ });
+            }
+            if (!swapped && card.isConnected && Date.now() < deadline) {
+                setTimeout(tick, 3000);
+            } else if (!swapped) {
+                card.querySelector('.insight-pending')?.remove();
+            }
+        }
+        setTimeout(tick, 3000);
     })();
 
     function submitReview() {

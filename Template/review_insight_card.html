@@ -1,0 +1,47 @@
+{% comment %}
+    Review-insight card fragment. Included by details.html for the first
+    paint, and returned standalone by ReviewInsightPartialView while the
+    detail page polls for the background LLM upgrade. `data-source` and
+    `data-llm-pending` are the contract the poller JS swaps on.
+{% endcomment %}
+<div class="review-insight-card" id="review-insight"
+     data-source="{{ review_insight.source }}"
+     data-llm-pending="{{ review_insight.llm_pending|yesno:'true,false' }}">
+    <div class="insight-top">
+        <div class="insight-summary">
+            <span class="insight-badge {{ review_insight.sentiment }}">
+                {{ review_insight.sentiment_label }}
+            </span>
+            <span class="insight-provenance"
+                  title="How this analysis was produced">
+                {{ review_insight.source_label }}
+            </span>
+            {% if review_insight.llm_pending %}
+            <span class="insight-pending"><span class="pending-dot" aria-hidden="true"></span>AI analysis in progress…</span>
+            {% endif %}
+            <p class="insight-text">{{ review_insight.summary }}</p>
+        </div>
+        <div class="insight-stats">
+            <div class="insight-stat">
+                <strong>{{ review_insight.positive_pct }}%</strong>
+                <span>positive</span>
+            </div>
+            <div class="insight-stat">
+                <strong>{{ review_insight.average_rating|floatformat:1 }}★</strong>
+                <span>avg rating</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="insight-aspects">
+        {% for aspect in review_insight.aspects %}
+        <div class="aspect-row">
+            <span class="aspect-name">{{ aspect.name }}</span>
+            <div class="aspect-bar" title="{{ aspect.score }} / 5 — {{ aspect.insight }}">
+                <div class="aspect-fill" style="width: {{ aspect.pct }}%"></div>
+            </div>
+            <span class="aspect-score">{{ aspect.score }}★</span>
+        </div>
+        {% endfor %}
+    </div>
+</div>
