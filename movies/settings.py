@@ -287,6 +287,13 @@ STORAGES = {
     },
 }
 
+# Templates pass directory prefixes (e.g. header.html's {% static "images" %})
+# and DB-driven dynamic filenames to {% static %}; those have no manifest
+# entry (the manifest only contains real files). Non-strict mode falls back
+# to the plain URL for such paths instead of raising ValueError (500) on
+# every page in production, while real files still get hashed names.
+WHITENOISE_MANIFEST_STRICT = False
+
 # =============================================================================
 # Misc
 # =============================================================================
