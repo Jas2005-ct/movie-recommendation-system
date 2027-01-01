@@ -44,8 +44,10 @@ RUN python -c "from movie.services.embeddings import EMBEDDING_MODEL as m; \
     from fastembed import TextEmbedding; \
     TextEmbedding(model_name=m); print('baked embedding model:', m)"
 
-# Collect static files
-RUN python manage.py collectstatic --noinput
+# Collect static files. Render does not inject runtime env vars into the
+# Docker build, so provide a dummy SECRET_KEY here or settings.py refuses
+# to load with DEBUG=False. The real key is supplied at runtime by Render.
+RUN SECRET_KEY=docker-build-placeholder python manage.py collectstatic --noinput
 
 # Expose the port (Render defaults to 10000)
 EXPOSE 10000
