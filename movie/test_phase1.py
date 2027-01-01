@@ -695,6 +695,26 @@ class ReviewAILlmTests(TestCase):
         self.assertEqual(analysis.positive_pct, 95)
 
     @override_settings(OPENROUTER_API_KEY='test-key')
+    def test_successful_llm_request_is_logged(self):
+        movie = self._movie()
+        payload = json.dumps({
+            'aspects': [{'aspect': 'Acting', 'score': 4.7, 'insight': 'lead is superb'}],
+            'summary': 'A crowd-pleaser with standout performances.',
+            'sentiment': 'positive', 'positive_pct': 95,
+        })
+        mock_client = Mock()
+        mock_client.chat.completions.create.return_value.choices = [
+            Mock(message=Mock(content=payload))
+        ]
+        with patch('openai.OpenAI', return_value=mock_client), \
+             self.assertLogs('movie.services.review_ai', level='INFO') as logs:
+            review_ai.analyse_movie(movie)
+
+        self.assertTrue(
+            any('OpenRouter request succeeded' in line for line in logs.output))
+        self.assertTrue(any(str(movie.tmdb_id) in line for line in logs.output))
+
+    @override_settings(OPENROUTER_API_KEY='test-key')
     def test_prompt_marks_review_text_as_untrusted_data(self):
         # A submitted review must not be able to steer the model: the prompt
         # delimits it and the system message says to ignore instructions
@@ -840,6 +860,83 @@ class ReviewInsightTemplateTests(TestCase):
         self.assertEqual(response.status_code, 200)
         # Falls back to the local path rather than 500ing.
         self.assertContains(response, 'review-insight-card')
+
+    @override_settings(OPENROUTER_API_KEY='test-key', TESTING=False,
+                         REVIEW_AI_ENABLED=True)
+    def test_detail_page_marks_llm_pending_when_refresh_spawned(self):
+        # A cache miss spawns the background upgrade: the served lexicon
+        # card must say so (data-llm-pending) so the poller in details.html
+        # knows to swap in the AI card when it lands.
+        movie = Movie.objects.create(
+            tmdb_id=9504, title='Pending Film', poster_path='/p.jpg',
+        )
+        Review.objects.create(
+            movie=movie, rating=5,
+            review_text='Great acting and a wonderful story.',
+            sentiment_score=0.5,
+        )
+
+        class _RecordingThread:
+            def __init__(self, target=None, args=(), **kwargs):
+                pass
+
+            def start(self):
+                pass
+
+        try:
+            with patch.object(review_ai.threading, 'Thread', _RecordingThread):
+                response = self.client.get(
+                    reverse('movie_detail', args=[movie.tmdb_id]))
+        finally:
+            # The recording thread never ran, so return its slot manually.
+            review_ai._refreshes_active = 0
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['review_insight']['llm_pending'])
+        self.assertContains(response, 'data-llm-pending="true"')
+        self.assertContains(response, 'AI analysis in progress')
+
+    def test_poll_endpoint_returns_card_without_calling_llm(self):
+        # The read-only fragment endpoint reports the stored row only:
+        # polling must never analyse, spawn or touch OpenRouter.
+        movie = Movie.objects.create(
+            tmdb_id=9505, title='Polled Film', poster_path='/p.jpg',
+        )
+        Review.objects.create(
+            movie=movie, rating=5,
+            review_text='Great acting and a wonderful story.',
+            sentiment_score=0.5,
+        )
+        ReviewAnalysis.objects.create(
+            movie=movie,
+            aspects=[{'name': 'Acting', 'score': 4.5, 'insight': 'strong'}],
+            summary='Viewers praise the performances.',
+            sentiment='positive', positive_pct=90,
+            average_rating=5.0, source=ReviewAnalysis.SOURCE_LEXICON,
+            review_count=1,
+            reviews_fingerprint=review_ai._reviews_state(movie)[1],
+        )
+
+        with patch.object(review_ai, '_llm_analysis') as llm, \
+             patch('openai.OpenAI') as openai_client:
+            response = self.client.get(
+                reverse('review_insight_partial', args=[movie.tmdb_id]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-source="lexicon"')
+        self.assertContains(response, 'Viewers praise the performances.')
+        self.assertNotContains(response, 'AI analysis in progress')
+        llm.assert_not_called()
+        openai_client.assert_not_called()
+
+    def test_poll_endpoint_is_empty_without_analysis(self):
+        movie = Movie.objects.create(
+            tmdb_id=9506, title='Unanalysed Film', poster_path='/p.jpg',
+        )
+        response = self.client.get(
+            reverse('review_insight_partial', args=[movie.tmdb_id]))
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.content, b'')
 
 
 # ---------------------------------------------------------------------------

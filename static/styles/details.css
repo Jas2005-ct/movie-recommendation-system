@@ -775,6 +775,32 @@ main.tv-show-details {
     cursor: help;
 }
 
+.insight-pending {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: var(--sp-sm);
+    font-size: 0.72rem;
+    color: var(--clr-text-dim);
+}
+
+.pending-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--clr-accent);
+    animation: insight-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes insight-pulse {
+    0%, 100% { opacity: 0.25; }
+    50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pending-dot { animation: none; }
+}
+
 .insight-text {
     margin: var(--sp-sm) 0 0;
     color: var(--clr-text);
